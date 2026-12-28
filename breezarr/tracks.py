@@ -65,6 +65,22 @@ def parse_track(label, url="", file="", source=""):
             "year": year, "key": key, "edition": edition, "split": bool(part)}
 
 
+def part_number(stem):
+    """1 or 2 when a filename is one half of a split Lord of the Rings track, else 0.
+
+    Also reads names as saved from AVS, such as "..._Ring_1__2001_". Titles that merely
+    contain "Part 1" (Deathly Hallows) are real films with their own file and are not split tracks.
+    """
+    key = re.sub(r" (?:19|20)\d\d$", "", normalise(re.sub(r"(?i)\.(?:txt|zip)$", "", stem)))
+    key = " ".join(EDITION.sub(" ", key).split())
+    found = re.match(r"lord of the rings .*?(?: part)? ([12])$", key)
+    return int(found.group(1)) if found else 0
+
+
+def is_split_name(stem):
+    return part_number(stem) > 0
+
+
 class _FinderPage(HTMLParser):
     """Collect the table rows of the Wind Track Finder page."""
 

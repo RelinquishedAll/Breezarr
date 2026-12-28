@@ -123,6 +123,26 @@ class Upgrades(unittest.TestCase):
         self.assertEqual(upgrades.apply(self.home, [dict(found[0], clash=False)])[0][:7], "SKIPPED")
         self.assertIn(b"KEEP", (self.folder / "Alien (1979) 2160p.txt").read_bytes())
 
+    def test_split_parts_are_never_renamed_to_the_movie_file(self):
+        part1 = "The Lord of the Rings - The Fellowship of the Ring 1 (2001).txt"
+        part2 = "The Lord of the Rings - The Fellowship of the Ring 2  (2001).txt"
+        for name in (part1, part2):
+            (self.folder / name).write_bytes(TRACK)
+        # imported with plain Import under the movie: tied to it by id, but flagged as a part
+        movie_row = {"title": "The Lord of the Rings: The Fellowship of the Ring", "year": "2001", "radarr_id": "5"}
+        library.sync_index(self.home, [dict(movie_row, file=part1, split="yes"), dict(movie_row, file=part2)])
+        films = [library_movie(5, "The Lord of the Rings: The Fellowship of the Ring", 2001, "LOTR Fellowship (2001).mkv")]
+        self.assertEqual(upgrades.find(self.home, films), [])
+        self.assertEqual(sorted(upgrades.split_parts(self.home)), sorted([part1, part2]))
+        self.assertEqual(tracks.part_number("The_Lord_of_the_Rings_-_The_Fellowship_of_the_Ring_2__2001_.txt"), 2)
+        self.assertEqual(tracks.part_number("Lord of the Rings - The Return Of The King Part 1 Extended Edition (2003)"), 1)
+        # real two-film titles are not split tracks
+        self.assertEqual(tracks.part_number("Harry Potter and the Deathly Hallows - Part 1 (2010)"), 0)
+        self.assertEqual(tracks.part_number("Alien (1979)"), 0)
+        with self.assertRaises(ValueError):  # Import & Rename refuses a part too
+            (self.home / "Import" / "p.txt").write_bytes(TRACK)
+            library.import_file(self.home, "p.txt", {"video": "Film", "split": True}, True, False)
+
     def test_old_index_without_radarr_id_still_reads(self):
         (self.folder / "A (2000).txt").write_bytes(TRACK)
         (self.folder / library.INDEX).write_text("title,year,file,source,imported\nA,2000,A (2000).txt,x,\n", encoding="utf-8")

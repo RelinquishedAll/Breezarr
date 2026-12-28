@@ -32,14 +32,17 @@ def check(argv):
         movies = radarr.movies_with_files(url, key)
         warning = library.sync_index(home, library_movies=movies)
         found = upgrades.find(home, movies)
+        parts = upgrades.split_parts(home)
     except (ValueError, OSError) as e:
         print(f"Breezarr: {e}", file=sys.stderr)
         return 1
 
     if warning:
         print(f"Breezarr: {warning}", file=sys.stderr)
+    if parts:
+        print(f"Breezarr: left alone, parts of a split movie ({len(parts)}): " + "; ".join(parts))
     if not found:
-        print("Breezarr: every track matches its movie file.")
+        print("Breezarr: every other track matches its movie file.")
         return 0
     sure = [f for f in found if not f["guess"] and not f["clash"]]
     for item in found:

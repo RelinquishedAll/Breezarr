@@ -8,10 +8,10 @@ import zipfile
 from pathlib import Path
 
 from .matching import video_name
-from .tracks import normalise
+from .tracks import is_split_name, normalise
 
 INDEX = "windtracks_index.csv"
-FIELDS = ["title", "year", "file", "source", "imported", "radarr_id"]
+FIELDS = ["title", "year", "file", "source", "imported", "radarr_id", "split"]
 TYPES = (".txt", ".zip")
 LIMIT = 20 * 1024 * 1024  # far larger than any real wind track
 
@@ -83,6 +83,7 @@ def sync_index(home, new_rows=(), library_movies=()):
         if not row:
             title, year = title_from_filename(f.stem)
             row = {"title": title, "year": year, "file": f.name, "source": "found in folder", "imported": ""}
+            row["split"] = "yes" if is_split_name(f.stem) else ""
         row = {k: row.get(k) or "" for k in FIELDS}
         if not row["radarr_id"] and f.stem.lower() in current:
             row["radarr_id"] = current[f.stem.lower()]
@@ -166,7 +167,8 @@ def import_file(home, name, movie, rename, replace, lite=False):
     stem = source.stem
     if rename:
         if movie.get("split"):
-            raise ValueError("this is one part of a split movie; join the parts or use plain Import")
+            raise ValueError("this is one part of a split movie. HTFanControl plays one track per movie file, "
+                             "so a part cannot be renamed to it. Use a whole-movie track, or plain Import")
         stem = movie.get("video")
         if not stem:
             raise ValueError("no movie chosen")
@@ -185,4 +187,5 @@ def import_file(home, name, movie, rename, replace, lite=False):
 
 def index_row(movie, saved, source):
     return {"title": movie["title"], "year": str(movie["year"]), "file": saved, "source": source,
-            "imported": datetime.date.today().isoformat(), "radarr_id": str(movie.get("radarr_id") or "")}
+            "imported": datetime.date.today().isoformat(), "radarr_id": str(movie.get("radarr_id") or ""),
+            "split": "yes" if movie.get("split") else ""}

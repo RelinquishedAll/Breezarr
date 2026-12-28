@@ -335,7 +335,11 @@ async function checkUpgrades(messages = []) {
   const summary = upgraded.length
     ? upgraded.length + " track(s) no longer match their movie file."
     : "All " + reply.checked + " tracks match their movie files.";
-  log("upgradeLog", [...messages, summary, ...(reply.warning ? [reply.warning] : [])]);
+  const parts = reply.parts.length
+    ? ["", "Left alone: " + reply.parts.join("; "),
+       "These are parts of a movie that was split in two. HTFanControl plays one track per movie file, so a part cannot be renamed to a single movie file."]
+    : [];
+  log("upgradeLog", [...messages, summary, ...(reply.warning ? [reply.warning] : []), ...parts]);
 }
 
 $("upAll").onclick = () => {

@@ -174,7 +174,7 @@ def upgrades_check(params):
     for number, item in enumerate(upgrades.find(home, library_movies)):
         renames[str(number)] = item
         items.append(dict(item, id=str(number)))
-    return {"items": items, "warning": warning, "checked": len(library.track_files(home / "windtracks"))}
+    return {"items": items, "parts": upgrades.split_parts(home), "warning": warning, "checked": len(library.track_files(home / "windtracks"))}
 
 
 def upgrades_rename(params):

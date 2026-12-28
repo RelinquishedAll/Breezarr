@@ -28,7 +28,7 @@ def compare(movie, track):
         if edition != track["edition"]:
             reasons.append(f"cut may differ (file: {edition or 'unlabelled'}, track: {track['edition'] or 'unlabelled'})")
         if track["split"]:
-            reasons.append("track is split into parts")
+            reasons.append("track is split into parts; HTFanControl needs one track per movie file")
         return ("close", "; ".join(reasons)) if reasons else ("found", "")
 
     others = [movie.get("originalTitle")] + [a.get("title") for a in movie.get("alternateTitles") or []]

@@ -55,6 +55,7 @@ to compare your `windtracks` folder with Radarr's current filenames and rename w
 - Tracks tied to a movie by its Radarr ID (imported by Breezarr, or named exactly like the movie file when last checked) are ticked for you.
 - Tracks you added by hand are matched by title and year only. These are **not** ticked: a new release can have a different cut or runtime, so check it is still the right track.
 - A track is never renamed over another file.
+- Tracks that are one part of a movie cut in two (for example *The Lord of the Rings* parts 1 and 2) are listed as "left alone" and never renamed. HTFanControl loads one track per movie file, so a part cannot stand in for a single-file movie. Use a whole-movie track for those films.
 
 The same check runs without the page, for example from Windows Task Scheduler:
 

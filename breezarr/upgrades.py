@@ -9,7 +9,23 @@ from pathlib import Path
 
 from . import library
 from .matching import video_name
-from .tracks import normalise
+from .tracks import is_split_name, normalise
+
+
+def _is_part(row):
+    """Flagged when imported, or recognised by its name (covers older indexes without the flag)."""
+    return bool(row["split"]) or is_split_name(Path(row["file"]).stem)
+
+
+def split_parts(home):
+    """Tracks that are one part of a movie cut in two (e.g. Lord of the Rings parts 1 and 2).
+
+    HTFanControl loads exactly one track, named after the movie file, so a part can
+    never be renamed to a single-file movie: it would play half a track over the whole film.
+    """
+    folder = home / "windtracks"
+    present = {f.name for f in library.track_files(folder)}
+    return [row["file"] for row in library.read_index(folder) if row["file"] in present and _is_part(row)]
 
 
 def find(home, library_movies):
@@ -27,7 +43,7 @@ def find(home, library_movies):
 
     found, taken = [], set()
     for row in library.read_index(folder):
-        if row["file"] not in present:
+        if row["file"] not in present or _is_part(row):
             continue
         movie, guess = by_id.get(row["radarr_id"]), False
         if not movie:
