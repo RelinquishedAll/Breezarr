@@ -272,5 +272,36 @@ $("refresh").onclick = () => busy(async () => { log("importLog", []); await show
 $("imp").onclick = () => runImport(false);
 $("impRen").onclick = () => runImport(true);
 
+// ---- upgraded files ----------------------------------------------------------
+
+let upgraded = [];        // tracks to rename, each remembering its tick
+
+async function checkUpgrades(messages = []) {
+  log("upgradeLog", ["Checking..."]);
+  const reply = await api("/upgrades", { url: radarrUrl(), key: $("key").value, remember: $("remember").checked });
+  upgraded = reply.items.map(item => ({ ...item, on: !item.guess && !item.clash }));
+  $("upgrades").textContent = "";
+  $("upActions").hidden = !upgraded.length;
+  for (const item of upgraded) {
+    const row = el("div", "", $("upgrades"));
+    const box = tick(item.file + "  \u2192  " + item.new, item.on, row, v => item.on = v);
+    box.disabled = item.clash;
+    if (item.guess) el("small", " Matched by title and year only: check it is the same cut.", row);
+    if (item.clash) el("small", " A track with the new name already exists, so it is left alone.", row);
+  }
+  const summary = upgraded.length
+    ? upgraded.length + " track(s) no longer match their movie file."
+    : "All " + reply.checked + " tracks match their movie files.";
+  log("upgradeLog", [...messages, summary, ...(reply.warning ? [reply.warning] : [])]);
+}
+
+$("upCheck").onclick = () => busy(() => checkUpgrades(), "upgradeLog");
+$("upRename").onclick = () => busy(async () => {
+  const ids = upgraded.filter(u => u.on && !u.clash).map(u => u.id);
+  if (!ids.length) return log("upgradeLog", ["Nothing selected."]);
+  const reply = await api("/rename", { ids });
+  await checkUpgrades(reply.messages);
+}, "upgradeLog");
+
 // Fill in saved settings on load.
 api("/settings", { home: "" }).then(showSettings).catch(e => $("msg").textContent = e.message);

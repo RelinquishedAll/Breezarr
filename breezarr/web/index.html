@@ -55,5 +55,13 @@
   <button class="info" data-tip="Rename wind tracks to match your movie filenames, then move them into the HTFanControl library. HTFanControl needs matching names to play the wind effects.">i</button></p>
 <pre id="importLog"></pre>
 
+<h2>Upgraded files</h2>
+<p><button id="upCheck">Check for upgraded files</button>
+  <button class="info" data-tip="Compare the tracks in your windtracks folder with the movie filenames in Radarr now. If Radarr upgraded a movie and its filename changed, the track no longer matches and HTFanControl will not play it. This offers to rename it. Uses the Radarr address and API key above.">i</button></p>
+<div id="upgrades"></div>
+<p id="upActions" hidden><button id="upRename">Rename selected</button>
+  <button class="info" data-tip="Rename the ticked tracks to the movie's new filename. A new release can have a different cut or runtime, so check it is still the right track. Tracks matched only by title and year are not ticked for you.">i</button></p>
+<pre id="upgradeLog"></pre>
+
 <div id="tip" role="tooltip" hidden></div>
 <script src="/app.js"></script>

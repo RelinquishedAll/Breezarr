@@ -46,6 +46,27 @@ A page opens at http://127.0.0.1:8765. Add `--no-browser` to only start the serv
 
 Always glance at the downloaded file: a matching title does not guarantee the same cut.
 
+## Upgraded files
+
+HTFanControl finds a track by the movie's filename. When Radarr upgrades a movie (say HD to
+UHD) the filename changes and the track stops matching. Click **Check for upgraded files**
+to compare your `windtracks` folder with Radarr's current filenames and rename what is out of date.
+
+- Tracks tied to a movie by its Radarr ID (imported by Breezarr, or named exactly like the movie file when last checked) are ticked for you.
+- Tracks you added by hand are matched by title and year only. These are **not** ticked: a new release can have a different cut or runtime, so check it is still the right track.
+- A track is never renamed over another file.
+
+The same check runs without the page, for example from Windows Task Scheduler:
+
+    python breezarr.py --check            list what no longer matches
+    python breezarr.py --check --apply    also rename the certain ones
+
+It uses your saved settings (tick **Remember** once), or `RADARR_URL`, `RADARR_API_KEY` and
+`HTFC_DIR`. On Windows the saved key can only be read by the same Windows account, so schedule
+the task as yourself. It also answers Radarr's "Test" button, so it can be used as a Radarr custom script
+(Settings > Connect > Custom Script, on Import and Upgrade) through a small `.bat` or `.sh` that runs the line above.
+That route has not been tested with a real Radarr yet.
+
 ## Lite import
 
 Most tracks from HTFanControl come as a zip holding the wind track (`commands.txt`) and
@@ -56,7 +77,7 @@ use audio sync: HTFanControl fails without the fingerprints.
 
 ## The index
 
-`windtracks/windtracks_index.csv` lists the tracks you have. It is brought up to date
+`windtracks/windtracks_index.csv` lists the tracks you have, with the Radarr ID of each movie where known. It is brought up to date
 on **Check folder**, **Search** and **Import**, including files you added or removed by hand.
 Titles for hand-added files are guessed from their names.
 
@@ -89,6 +110,8 @@ Track Finder) next to `breezarr.py` to use it instead of the website.
 | `breezarr/tracks.py` | Loads and reads the track list |
 | `breezarr/matching.py` | Matches tracks to movies |
 | `breezarr/library.py` | HTFanControl folder, import, index |
+| `breezarr/upgrades.py` | Follows movie files that Radarr renamed |
+| `breezarr/cli.py` | `--check` without the page |
 | `breezarr/downloads.py` | AVS downloads |
 | `breezarr/server.py` | Local web server |
 | `breezarr/web/` | The page |
@@ -98,7 +121,7 @@ Run the tests with `python -m unittest discover tests`.
 ## Ideas for later
 
 Run as a background service or Docker container, check for new tracks on a schedule,
-and react to Radarr's webhook when a movie is downloaded. The matching and import
+and react to Radarr's webhook when a movie is downloaded (the upgrade check is already one function, so a webhook would just call it). The matching and import
 code does not depend on the web page, so these can be added alongside it.
 
 ## Licence

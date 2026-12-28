@@ -14,7 +14,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import config, downloads, library, matching, radarr, tracks
+from . import config, downloads, library, matching, radarr, tracks, upgrades
 
 PORT = 8765
 WEB = Path(__file__).parent / "web"
@@ -23,6 +23,7 @@ PAGES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascrip
          "/style.css": ("style.css", "text/css")}
 
 movies = {}               # results of the last search, by id
+renames = {}              # results of the last upgrade check, by id
 lock = threading.Lock()   # one action at a time, so files are never written twice at once
 
 
@@ -37,21 +38,26 @@ def forget(params):
     return config.public_settings()
 
 
-def search(params):
+def radarr_library(params):
+    """Read the library from Radarr with the address and key the page sent (or the saved key)."""
     url = radarr.clean_url(params.get("url"))
     key = (params.get("key") or "").strip() or config.stored_key(url)
     if not url or not key:
         raise ValueError("Enter your Radarr address and API key.")
     library_movies = radarr.movies_with_files(url, key)
-
     home_text = (params.get("home") or "").strip()
     if params.get("remember"):
         config.save(url, home_text, key)
+    return url, library_movies, home_text
+
+
+def search(params):
+    url, library_movies, home_text = radarr_library(params)
 
     home, warning, owned = None, "", None
     if home_text or params.get("exclude"):
         home = library.find_home(home_text)
-        warning = library.sync_index(home)
+        warning = library.sync_index(home, library_movies=library_movies)
     if params.get("exclude"):
         owned = library.owned_checker(home)
 
@@ -64,7 +70,8 @@ def search(params):
             continue
         status, hits = matching.match(movie, track_list)
         ident = str(len(rows))
-        movies[ident] = {"title": movie["title"], "year": movie.get("year"), "video": video, "tracks": hits}
+        movies[ident] = {"title": movie["title"], "year": movie.get("year"), "video": video, "tracks": hits,
+                         "radarr_id": movie.get("id")}
         rows.append({"id": ident, "title": f"{movie['title']} ({movie.get('year')})", "status": status,
                      "link": f"{url}/movie/{movie.get('titleSlug') or movie.get('tmdbId')}", "tracks": hits})
     return {"rows": rows, "total": len(library_movies), "excluded": len(library_movies) - len(rows),
@@ -111,7 +118,7 @@ def download(params):
     except (ValueError, OSError) as e:
         return {"message": f"FAILED: {movie['title']}: {e}", "stop": False}
     log = library.downloads_log(folder)
-    log[saved] = dict({k: movie[k] for k in ("title", "year", "video")}, split=track["split"])
+    log[saved] = dict({k: movie[k] for k in ("title", "year", "video", "radarr_id")}, split=track["split"])
     library.downloads_log(folder, log)
     return {"message": f"Downloaded: {movie['title']}", "stop": False}
 
@@ -155,8 +162,37 @@ def import_files(params):
     return {"messages": messages + ([warning] if warning else [])}
 
 
+def upgrades_check(params):
+    """Find tracks whose movie file has been renamed since the track was imported."""
+    url, library_movies, home_text = radarr_library(params)
+    home = library.find_home(home_text)
+    if not (home / "windtracks").is_dir():
+        raise ValueError("The windtracks folder does not exist yet. Click Check folder.")
+    warning = library.sync_index(home, library_movies=library_movies)
+    renames.clear()
+    items = []
+    for number, item in enumerate(upgrades.find(home, library_movies)):
+        renames[str(number)] = item
+        items.append(dict(item, id=str(number)))
+    return {"items": items, "warning": warning, "checked": len(library.track_files(home / "windtracks"))}
+
+
+def upgrades_rename(params):
+    """Rename the ticked tracks. Names come from our last check, never from the page."""
+    home = library.find_home(params.get("home"))
+    chosen = []
+    for ident in params.get("ids", []):
+        item = renames.pop(str(ident), None)
+        if item and not item["clash"]:
+            chosen.append(item)
+    if not chosen:
+        raise ValueError("Nothing to rename. Check for upgraded files again.")
+    return {"messages": upgrades.apply(home, chosen)}
+
+
 ACTIONS = {"/settings": settings, "/forget": forget, "/search": search, "/setup": setup, "/browse": browse,
-           "/download": download, "/pending": pending, "/import": import_files}
+           "/download": download, "/pending": pending, "/import": import_files,
+           "/upgrades": upgrades_check, "/rename": upgrades_rename}
 
 
 # ---- web server ---------------------------------------------------------------

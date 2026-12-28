@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ["BREEZARR_DATA"] = tempfile.mkdtemp()  # never touch real settings
 
-from breezarr import config, downloads, library, matching, tracks  # noqa: E402
+from breezarr import config, downloads, library, matching, tracks, upgrades  # noqa: E402
 
 TRACK = b"00:00:01.000,ECO\n"
 
@@ -73,6 +73,62 @@ class Library(unittest.TestCase):
             else:
                 self.assertEqual(library.import_file(self.home, "a.txt", {"video": "Film"}, True, False), "Film.txt")
         self.assertTrue((self.home / "Import" / "a.txt").exists())
+
+
+def library_movie(ident, title, year, file):
+    return {"id": ident, "title": title, "year": year, "movieFile": {"relativePath": file}}
+
+
+class Upgrades(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        (self.home / "HTFanControl.exe").write_bytes(b"")
+        library.create_folders(self.home)
+        self.folder = self.home / "windtracks"
+
+    def names(self):
+        return sorted(f.name for f in library.track_files(self.folder))
+
+    def test_follows_an_upgrade_by_movie_id(self):
+        (self.folder / "Alien (1979) 1080p.txt").write_bytes(TRACK)
+        hd = [library_movie(7, "Alien", 1979, "Alien (1979) 1080p.mkv")]
+        library.sync_index(self.home, library_movies=hd)  # exact name: tied to movie 7
+        self.assertEqual(library.read_index(self.folder)[0]["radarr_id"], "7")
+        self.assertEqual(upgrades.find(self.home, hd), [])
+
+        uhd = [library_movie(7, "Alien", 1979, "Alien (1979) 2160p.mkv")]
+        found = upgrades.find(self.home, uhd)
+        self.assertEqual([(f["file"], f["new"], f["guess"], f["clash"]) for f in found],
+                         [("Alien (1979) 1080p.txt", "Alien (1979) 2160p.txt", False, False)])
+        upgrades.apply(self.home, found)
+        self.assertEqual(self.names(), ["Alien (1979) 2160p.txt"])
+        row = library.read_index(self.folder)[0]
+        self.assertEqual((row["file"], row["radarr_id"]), ("Alien (1979) 2160p.txt", "7"))
+
+    def test_hand_added_track_is_only_a_guess(self):
+        (self.folder / "Alien.1979.txt").write_bytes(TRACK)
+        library.sync_index(self.home)
+        found = upgrades.find(self.home, [library_movie(7, "Alien", 1979, "Alien (1979) 2160p.mkv")])
+        self.assertTrue(found[0]["guess"])
+        # two movies with the same title and year: too uncertain to guess
+        twin = [library_movie(7, "Alien", 1979, "a.mkv"), library_movie(8, "Alien", 1979, "b.mkv")]
+        self.assertEqual(upgrades.find(self.home, twin), [])
+
+    def test_never_replaces_another_track(self):
+        (self.folder / "Old.txt").write_bytes(TRACK)
+        (self.folder / "Alien (1979) 2160p.txt").write_bytes(b"00:00:09.000,KEEP\n")
+        library.sync_index(self.home, [{"title": "Alien", "year": "1979", "file": "Old.txt", "radarr_id": "7"}])
+        found = upgrades.find(self.home, [library_movie(7, "Alien", 1979, "Alien (1979) 2160p.mkv")])
+        self.assertTrue(found[0]["clash"])
+        self.assertEqual(upgrades.apply(self.home, [dict(found[0], clash=False)])[0][:7], "SKIPPED")
+        self.assertIn(b"KEEP", (self.folder / "Alien (1979) 2160p.txt").read_bytes())
+
+    def test_old_index_without_radarr_id_still_reads(self):
+        (self.folder / "A (2000).txt").write_bytes(TRACK)
+        (self.folder / library.INDEX).write_text("title,year,file,source,imported\nA,2000,A (2000).txt,x,\n", encoding="utf-8")
+        self.assertEqual(library.read_index(self.folder)[0]["radarr_id"], "")
+        library.sync_index(self.home)
+        self.assertIn("radarr_id", (self.folder / library.INDEX).read_text(encoding="utf-8-sig").splitlines()[0])
 
 
 class Security(unittest.TestCase):

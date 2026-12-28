@@ -7,10 +7,11 @@ import re
 import zipfile
 from pathlib import Path
 
+from .matching import video_name
 from .tracks import normalise
 
 INDEX = "windtracks_index.csv"
-FIELDS = ["title", "year", "file", "source", "imported"]
+FIELDS = ["title", "year", "file", "source", "imported", "radarr_id"]
 TYPES = (".txt", ".zip")
 LIMIT = 20 * 1024 * 1024  # far larger than any real wind track
 
@@ -46,9 +47,10 @@ def track_files(folder):
 # ---- index -------------------------------------------------------------------
 
 def read_index(folder):
+    """The index rows, always with every column (older indexes lack radarr_id)."""
     try:
         with (folder / INDEX).open(newline="", encoding="utf-8-sig") as f:
-            return [row for row in csv.DictReader(f) if row.get("file")]
+            return [{k: row.get(k) or "" for k in FIELDS} for row in csv.DictReader(f) if row.get("file")]
     except OSError:
         return []
 
@@ -61,25 +63,36 @@ def title_from_filename(stem):
     return re.sub(r"[._]+", " ", found.group(1)).strip(), found.group(2)
 
 
-def sync_index(home, new_rows=()):
+def sync_index(home, new_rows=(), library_movies=()):
     """Make the index list exactly the files in windtracks.
 
     Comparing names (not just counting) also catches renames and replacements.
+    Given the Radarr library, a track named exactly like a movie's current file is
+    tied to that movie (radarr_id), so a later upgrade can be followed reliably.
     Returns a warning if the file could not be written, otherwise "".
     """
     folder = home / "windtracks"
     if not folder.is_dir():
         return ""
     old = read_index(folder)
-    known = {row["file"]: row for row in [*old, *new_rows]}
+    known = {row["file"]: dict(row) for row in [*old, *new_rows]}
+    current = {video_name(m).lower(): str(m["id"]) for m in library_movies if m.get("id") is not None and video_name(m)}
     rows = []
     for f in track_files(folder):
         row = known.get(f.name)
         if not row:
             title, year = title_from_filename(f.stem)
             row = {"title": title, "year": year, "file": f.name, "source": "found in folder", "imported": ""}
+        row = {k: row.get(k) or "" for k in FIELDS}
+        if not row["radarr_id"] and f.stem.lower() in current:
+            row["radarr_id"] = current[f.stem.lower()]
         rows.append(row)
-    if rows == old and (folder / INDEX).exists():
+    try:
+        with (folder / INDEX).open(encoding="utf-8-sig") as f:
+            header = f.readline().strip().split(",")
+    except OSError:
+        header = []
+    if rows == old and header == FIELDS:  # nothing changed, and the file already has every column
         return ""
     temp = folder / (INDEX + ".tmp")
     try:
@@ -172,4 +185,4 @@ def import_file(home, name, movie, rename, replace, lite=False):
 
 def index_row(movie, saved, source):
     return {"title": movie["title"], "year": str(movie["year"]), "file": saved, "source": source,
-            "imported": datetime.date.today().isoformat()}
+            "imported": datetime.date.today().isoformat(), "radarr_id": str(movie.get("radarr_id") or "")}
