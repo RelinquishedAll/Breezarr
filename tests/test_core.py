@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ["BREEZARR_DATA"] = tempfile.mkdtemp()  # never touch real settings
 
-from breezarr import config, downloads, library, matching, tracks, upgrades  # noqa: E402
+from breezarr import config, downloads, library, matching, server, tracks, upgrades  # noqa: E402
 
 TRACK = b"00:00:01.000,ECO\n"
 
@@ -149,6 +149,80 @@ class Upgrades(unittest.TestCase):
         self.assertEqual(library.read_index(self.folder)[0]["radarr_id"], "")
         library.sync_index(self.home)
         self.assertIn("radarr_id", (self.folder / library.INDEX).read_text(encoding="utf-8-sig").splitlines()[0])
+
+
+class AppFilesAndCollecting(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        (self.home / "HTFanControl.exe").write_bytes(b"")
+        library.create_folders(self.home)
+        server.movies.clear()
+        server.movies["0"] = {"title": "Alien", "year": 1979, "video": "Alien (1979)", "radarr_id": 1, "tracks": [
+            dict(tracks.parse_track("Alien (1979)", file="https://www.avsforum.com/attachments/1/", source="a"),
+                 app_file="https://drive.google.com/uc?export=download&id=X")]}
+        self.asked = []
+        self.real_fetch, self.real_pick = downloads.fetch, server.pick_files
+        downloads.fetch = lambda url, kind="file": (self.asked.append((kind, url)), ("Alien.zip", b"PK\x03\x04"))[1]
+
+    def tearDown(self):
+        downloads.fetch, server.pick_files = self.real_fetch, self.real_pick
+
+    def test_redirects_only_stay_on_the_allowed_site(self):
+        handler = downloads._SameSiteOnly()
+        handler.kind = "app"
+        with self.assertRaises(downloads.Blocked):
+            handler.redirect_request(None, None, 302, "Found", {}, "https://example.com/x")
+
+    def test_each_kind_of_link_only_goes_to_its_own_site(self):
+        drive = "https://drive.google.com/uc?export=download&id=X"
+        self.assertTrue(downloads.allowed(drive, "app"))
+        self.assertFalse(downloads.allowed(drive, "file"))
+        self.assertFalse(downloads.allowed("https://www.avsforum.com/attachments/1/", "app"))
+        for bad in ("http://drive.google.com/x", "https://drive.google.com.evil.com/x", "https://evildrive.google.com/x"):
+            self.assertFalse(downloads.allowed(bad, "app"), bad)
+        with self.assertRaises(ValueError):                 # the real fetch refuses a wrong host before any request
+            self.real_fetch("https://example.com/x", "app")
+
+    def test_prefer_fingerprint_downloads_the_app_file(self):
+        params = {"home": str(self.home), "id": "0", "track": 0}
+        self.assertTrue(server.download(dict(params, app=True))["ok"])
+        self.assertEqual(self.asked, [("app", "https://drive.google.com/uc?export=download&id=X")])
+        self.assertTrue(server.download(params)["ok"])
+        self.assertEqual(self.asked[1][0], "file")
+        server.movies["0"]["tracks"][0]["app_file"] = ""
+        reply = server.download(dict(params, app=True))      # no app file: nothing is fetched
+        self.assertFalse(reply["ok"])
+        self.assertEqual(len(self.asked), 2)
+
+    def test_a_refusal_reports_the_reason_and_stops(self):
+        def refuse(url, kind="file"):
+            raise downloads.Blocked("nope")
+        downloads.fetch = refuse
+        reply = server.download({"home": str(self.home), "id": "0", "track": 0})
+        self.assertEqual((reply["ok"], reply["stop"], reply["reason"], reply["kind"]), (False, True, "nope", "file"))
+
+    def test_collect_moves_only_wind_tracks_and_never_overwrites(self):
+        source = Path(tempfile.mkdtemp())
+        (source / "a.txt").write_text("00:00:01.000,LOW\n")
+        (source / "b.zip").write_bytes(b"PK\x03\x04")
+        (source / "c.docx").write_text("x")
+        (self.home / "Import" / "a.txt").write_text("already here")
+        server.pick_files = lambda start: [str(source / n) for n in ("a.txt", "b.zip", "c.docx", "missing.txt")]
+        reply = server.collect({"home": str(self.home)})
+        self.assertEqual(reply["moved"], 2)
+        self.assertEqual(sorted(f.name for f in (self.home / "Import").iterdir()), ["a (2).txt", "a.txt", "b.zip"])
+        self.assertEqual((self.home / "Import" / "a.txt").read_text(), "already here")
+        self.assertEqual(sorted(f.name for f in source.iterdir()), ["c.docx"])
+
+    def test_marks_show_what_differs_from_the_movie(self):
+        movie = "The Lord of the Rings: The Fellowship of the Ring 2001 Fellowship (2001) Extended 2160p"
+        text = lambda label, ref: [label[a:b] for a, b in matching.marks(label, ref)]
+        self.assertEqual(text("The Lord of the Rings - The Fellowship of the Ring 1 (2001)", movie), ["1"])
+        self.assertEqual(text("Lord of the Rings - The Fellowship of the Ring Extended Edition (2001)", movie), [])
+        self.assertEqual(text("Lord of the Rings - The Fellowship of the Ring (2000)", movie), ["2000"])
+        self.assertEqual(text("Gladiator II (2024)", "Gladiator 2 2024"), [])           # II is 2
+        self.assertEqual(text("Amélie (2001)", "Amelie 2001"), [])
+        self.assertEqual(text("Alien Extended Edition (1979)", "Alien 1979 Alien (1979) Bluray-1080p"), ["Extended"])
 
 
 class Security(unittest.TestCase):

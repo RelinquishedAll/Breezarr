@@ -8,7 +8,7 @@ const GROUPS = [["found", "Found Matches"], ["close", "Close Matches"], ["none",
 let data = null;          // last search result; each row also remembers your ticks
 let picks = [];           // files listed under Import
 let cancelled = false;
-const collapsed = {};     // which groups are folded away
+const collapsed = { none: true };   // which groups are folded away: No Matches starts folded
 
 // Older versions stored the API key in the browser. Remove it.
 try { localStorage.removeItem("wtm"); } catch (e) {}
@@ -124,63 +124,121 @@ $("forget").onclick = () => busy(async () => {
 
 // ---- search results ----------------------------------------------------------
 
-const downloadable = row => row.tracks.some(t => t.file);
-const approved = row => row.status === "found" || (row.status === "close" && row.ok && $("showClose").checked);
+const MANUAL_TIP = "Additional Fingerprints files only needed when using Audio sync.";
 
-// The Download column: track chooser, confirmation and checkbox.
-function choices(row, cell) {
-  if (row.status === "none") return;
-  const usable = row.tracks.map((t, i) => [t, i]).filter(([t]) => t.file);
-  if (!usable.length) return el("small", "Use the app file link or HTFanControl", cell);
-  if (row.track === undefined) row.track = usable[0][1];
-  if (usable.length > 1) {
-    const select = el("select", "", cell);
-    for (const [t, i] of usable) el("option", t.label + " (" + t.source + ")", select).value = i;
-    select.value = row.track;
-    select.onchange = () => { row.track = +select.value; row.ok = row.sel = false; draw(); };
+// Which track, and which of its two files, an automatic download would use.
+function pickTrack(row) {
+  if ($("preferFp").checked) {
+    const i = row.tracks.findIndex(t => t.app_file);
+    if (i >= 0) return { track: i, app: true };
   }
-  if (row.status === "close")
-    tick("Confirm match", row.ok, cell, v => { row.ok = v; if (!v) row.sel = false; draw(); });
-  const box = tick("Download", row.sel, cell, v => row.sel = v);
-  box.disabled = row.status === "close" && !row.ok;
+  const j = row.tracks.findIndex(t => t.file);
+  return j >= 0 ? { track: j, app: false } : null;
+}
+const downloadable = row => row.status !== "none" && !!pickTrack(row);
+// Ticked rows count only while their group is on screen (hidden close matches are not downloaded).
+const chosen = row => row.sel && (row.status === "found" || $("showClose").checked);
+
+// A header cell with the "i" button that explains the manual download column.
+function manualHeader(parent) {
+  const th = el("th", "Manual Download ", parent);
+  el("button", "i", th).className = "info";
+  th.lastChild.dataset.tip = MANUAL_TIP;
+}
+
+// The two manual download buttons of one track. Grey when that file does not exist.
+function manualButtons(track, parent) {
+  for (const [text, url] of [["Wind Track only", track.file], ["Wind Track with Fingerprints", track.app_file]]) {
+    if (/^https?:\/\//.test(url || "")) link(text, url, parent).className = "btn";
+    else {
+      const off = el("span", text, parent);
+      off.className = "btn off";
+      off.title = "Not available";
+    }
+  }
+}
+
+// Write a title, with the parts that differ from your movie in red.
+function marked(text, ranges, parent) {
+  let at = 0;
+  for (const [from, to] of ranges || []) {
+    parent.append(text.slice(at, from));
+    el("span", text.slice(from, to), parent).className = "diff";
+    at = to;
+  }
+  parent.append(text.slice(at));
 }
 
 function drawRow(row, table) {
-  const tr = el("tr", "", table);
-  tr.className = row.status;
-  link(row.title, row.link, el("td", "", tr));
-  const cell = el("td", row.tracks.length ? "" : "-", tr);
-  for (const t of row.tracks) {
-    const line = el("div", "", cell);
-    link(t.label, t.url, line);
-    if (t.source) el("span", " (" + t.source + ") ", line);
-    if (t.file) link("file", t.file, line);
-    if (t.app_file) { line.append(" "); link("app file", t.app_file, line); }
-    if (t.reason) el("small", t.reason, line);
+  const count = Math.max(row.tracks.length, 1);
+  const trs = Array.from({ length: count }, (_, i) => {
+    const tr = el("tr", "", table);
+    tr.className = row.status + (i < count - 1 ? " more" : "");
+    return tr;
+  });
+  // Download column: one checkbox per movie
+  const first = el("td", "", trs[0]);
+  first.rowSpan = count;
+  if (row.status !== "none") {
+    const box = el("input", "", first);
+    box.type = "checkbox";
+    box.checked = !!row.sel;
+    box.disabled = !downloadable(row);
+    box.setAttribute("aria-label", "Download " + row.title);
+    box.onchange = () => { row.sel = box.checked; };
   }
-  choices(row, el("td", "", tr));
+  const movie = el("td", "", trs[0]);
+  movie.rowSpan = count;
+  link(row.title, row.link, movie);
+  if (!row.tracks.length) {
+    el("td", "-", trs[0]).colSpan = 3;
+    return;
+  }
+  row.tracks.forEach((t, i) => {
+    const cell = el("td", "", trs[i]);
+    const title = /^https?:\/\//.test(t.url || "") ? Object.assign(el("a", "", cell), { href: t.url, target: "_blank", rel: "noreferrer" }) : el("span", "", cell);
+    marked(t.label, t.marks, title);
+    if (t.reason) el("small", t.reason, cell);
+    el("td", t.source || "", trs[i]);
+    manualButtons(t, el("td", "", trs[i]));
+  });
+}
+
+function groupButtons(rows, table) {
+  const tr = el("tr", "", table);
+  tr.className = "groupend";
+  const cell = el("td", "", tr);
+  cell.colSpan = 5;
+  el("button", "Download Selected", cell).onclick = () => startDownloads(rows.filter(chosen));
+  cell.append(" ");
+  el("button", "Download All", cell).onclick = () => startDownloads(rows);
 }
 
 function draw() {
   $("out").textContent = "";
   $("actions").hidden = !data;
   if (!data) return;
+  data.rows.forEach(r => { if (!downloadable(r)) r.sel = false; });
   const table = el("table", "", $("out"));
+  table.className = "results";
   const head = el("tr", "", table);
-  ["Movies", "Wind Tracks", "Download"].forEach(name => el("th", name, head));
+  ["Download", "Movies", "Wind Track", "Author"].forEach(name => el("th", name, head));
+  manualHeader(head);
   for (const [status, name] of GROUPS) {
     if (status === "close" && !$("showClose").checked) continue;
     const rows = data.rows.filter(r => r.status === status);
     const group = el("tr", "", table);
     group.className = "group";
     const title = el("th", "", group);
-    title.colSpan = 3;
+    title.colSpan = 5;
     const toggle = el("button", collapsed[status] ? "+" : "−", title);
     toggle.title = collapsed[status] ? "Expand" : "Collapse";
     toggle.setAttribute("aria-expanded", !collapsed[status]);
     toggle.onclick = () => { collapsed[status] = !collapsed[status]; draw(); };
     title.append(name + " (" + rows.length + ")");
-    if (!collapsed[status]) rows.forEach(r => drawRow(r, table));
+    if (collapsed[status]) continue;
+    rows.forEach(r => drawRow(r, table));
+    if (status !== "none" && rows.length) groupButtons(rows, table);
   }
 }
 
@@ -198,6 +256,7 @@ $("go").onclick = () => busy(async () => {
   draw();
 });
 $("showClose").onchange = draw;
+$("preferFp").onchange = draw;
 $("all").onchange = () => {
   data.rows.filter(r => r.status === "found").forEach(r => r.sel = $("all").checked && downloadable(r));
   draw();
@@ -205,33 +264,90 @@ $("all").onchange = () => {
 
 // ---- downloads ---------------------------------------------------------------
 
-function downloadRows(rows) {
+let queue = [];           // one entry per movie being downloaded: { row, track, app, state, note }
+const STATES = { wait: "Waiting", run: "Downloading", ok: "Completed", fail: "Failed", cancel: "Cancelled" };
+
+function drawQueue() {
+  const list = $("dlList");
+  list.textContent = "";
+  const table = el("table", "", list);
+  table.className = "queue";
+  const head = el("tr", "", table);
+  ["Movie", "Download Status"].forEach(name => el("th", name, head));
+  manualHeader(head);
+  for (const item of queue) {
+    const tr = el("tr", "", table);
+    tr.className = "dl-" + item.state;
+    el("td", item.row.title, tr);
+    const status = el("td", "", tr);
+    if (item.state === "run") {
+      const bar = el("div", "", status);   // fills over the time the download may take before giving up
+      bar.className = "bar";
+      el("div", "", bar).style.animationDuration = data.timeouts[item.app ? "app" : "file"] + "s";
+      el("small", "Downloading", status);
+    } else {
+      status.textContent = STATES[item.state];
+      if (item.note) el("small", item.note, status);
+    }
+    manualButtons(item.row.tracks[item.track], el("td", "", tr));
+  }
+  const done = state => queue.filter(q => q.state === state).length;
+  $("dlSummary").textContent = done("ok") + " of " + queue.length + " downloaded" +
+    (done("fail") ? ", " + done("fail") + " failed: use the manual download buttons, then Collect manual downloads" : "") +
+    (done("cancel") ? ", " + done("cancel") + " cancelled" : "") + ".";
+}
+
+function startDownloads(rows) {
   return busy(async () => {
-    const wanted = rows.filter(r => downloadable(r) && approved(r));
-    if (!wanted.length) return log("downloadLog", ["Nothing to download. Tick some rows (close matches need Confirm first)."]);
+    const wanted = rows.filter(downloadable);
+    if (!wanted.length) return ($("msg").textContent = "Nothing to download. Tick some rows first.");
     if (!confirm("Download " + wanted.length + " wind track(s) into the Import folder?")) return;
+    queue = wanted.map(row => ({ row, ...pickTrack(row), state: "wait", note: "" }));
+    $("dlSection").hidden = false;
+    $("downloadLog").textContent = "";
+    drawQueue();
+    $("dlSection").scrollIntoView({ behavior: "smooth", block: "start" });
     cancelled = false;
     $("cancel").hidden = false;
-    const messages = [];
+    const refused = new Set();   // a site that said no once is not asked again
     try {
-      for (const [n, row] of wanted.entries()) {
-        if (cancelled) { messages.push("Cancelled."); break; }
-        log("downloadLog", ["Downloading " + (n + 1) + " of " + wanted.length + "...", ...messages]);
-        const reply = await api("/download", { id: row.id, track: row.track });
-        messages.push(reply.message);
-        if (reply.stop) { messages.push("Stopped: the remaining downloads were not attempted."); break; }
+      for (const item of queue) {
+        const kind = item.app ? "app" : "file";
+        if (cancelled) item.state = "cancel";
+        else if (refused.has(kind)) {
+          item.state = "fail";
+          item.note = "Not attempted: " + (item.app ? "Google Drive" : "AVS") + " refused the earlier download.";
+        } else {
+          item.state = "run";
+          drawQueue();
+          try {
+            const reply = await api("/download", { id: item.row.id, track: item.track, app: item.app });
+            item.state = reply.ok ? "ok" : "fail";
+            item.note = reply.ok ? "" : reply.reason;
+            if (reply.stop) refused.add(kind);
+          } catch (e) {
+            item.state = "fail";
+            item.note = e.message;
+          }
+        }
+        drawQueue();
       }
     } finally {
       $("cancel").hidden = true;
     }
-    log("downloadLog", messages);
     await showFiles();
   }, "downloadLog");
 }
 
-$("dlSel").onclick = () => downloadRows(data.rows.filter(r => r.sel));
-$("dlAll").onclick = () => downloadRows(data.rows);
+$("dlSel").onclick = () => startDownloads(data.rows.filter(chosen));
+$("dlAll").onclick = () => startDownloads(data.rows.filter(r => r.status === "found" || chosen(r)));
 $("cancel").onclick = () => { cancelled = true; $("cancel").disabled = true; };
+
+$("collect").onclick = () => busy(async () => {
+  const reply = await api("/collect");
+  log("downloadLog", reply.messages);
+  await showFiles();
+}, "downloadLog");
 
 // ---- import ------------------------------------------------------------------
 

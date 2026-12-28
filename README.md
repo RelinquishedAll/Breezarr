@@ -15,8 +15,8 @@ All credit for the tracks goes to their authors on
 - It matches your Radarr library to the tracks listed, and renames and imports tracks you have downloaded into HTFanControl's `windtracks` folder.
 - It does not include any wind tracks. They belong to their authors.
 - It does not get around AVS Forum's block on automated downloads. If AVS refuses, it stops and you download by hand.
-- It does not bulk-download tracks or repeatedly poll anyone's servers.
-- It only talks to Radarr (your address), the Wind Track Finder page, HTFanControl's track list, and avsforum.com links. Your API key stays on your computer.
+- It does not bulk-download tracks or repeatedly poll anyone's servers. Downloads run one at a time, only for the movies you ticked, and stop at the first refusal from a site.
+- It only talks to Radarr (your address), the Wind Track Finder page, HTFanControl's track list, avsforum.com links, and, only when you tick **Prefer Fingerprint**, the HTFanControl app's files on Google Drive (with a pause between files). Your API key stays on your computer.
 
 ## Requirements
 
@@ -33,10 +33,13 @@ A page opens at http://127.0.0.1:8765. Add `--no-browser` to only start the serv
 ## Use
 
 1. Enter the Radarr address (tick **SSL** if you use https) and API key, and choose your HTFanControl folder.
-2. Click **Search**.
-3. Get tracks: use a **file** link and save into the `Import` folder.
-   The Download buttons also try, but AVS currently refuses automated downloads.
+2. Click **Search**. Each movie shows its wind tracks with the author and two manual download buttons: **Wind Track only** (the AVS attachment) and **Wind Track with Fingerprints** (the HTFanControl app's zip, which can hold audio fingerprints). A grey button means that file is not available.
+3. Tick the movies you want and use **Download Selected** or **Download All** (also at the bottom of the Found and Close lists). A **Downloads** list appears: blue while Breezarr tries, green when it worked, orange when it failed. AVS currently refuses automated downloads, so expect to use the manual buttons.
+   - **Prefer Fingerprint** makes the automatic download fetch the app's file instead, which is the only one that can include fingerprints. It is only needed for audio sync and makes files much bigger.
+   - For failures, use the manual download buttons, then click **Collect manual downloads** and select the files (the dialog opens in your Downloads folder). They are moved into `Import`.
 4. Under **Import & Renaming**, check the movie for each file, then **Import & Rename**.
+
+On close (orange) matches the words in red are what differs from your movie, such as a wrong year or an edition.
 
 | Colour | Meaning |
 |---|---|
@@ -113,7 +116,7 @@ Track Finder) next to `breezarr.py` to use it instead of the website.
 | `breezarr/library.py` | HTFanControl folder, import, index |
 | `breezarr/upgrades.py` | Follows movie files that Radarr renamed |
 | `breezarr/cli.py` | `--check` without the page |
-| `breezarr/downloads.py` | AVS downloads |
+| `breezarr/downloads.py` | AVS and app-file downloads, moving your own downloads into Import |
 | `breezarr/server.py` | Local web server |
 | `breezarr/web/` | The page |
 

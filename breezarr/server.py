@@ -69,13 +69,16 @@ def search(params):
         if owned and owned(movie, video):
             continue
         status, hits = matching.match(movie, track_list)
+        if status == "close":
+            for hit in hits:
+                hit["marks"] = matching.marks(hit["label"], f"{movie['title']} {movie.get('year')} {video}")
         ident = str(len(rows))
         movies[ident] = {"title": movie["title"], "year": movie.get("year"), "video": video, "tracks": hits,
                          "radarr_id": movie.get("id")}
         rows.append({"id": ident, "title": f"{movie['title']} ({movie.get('year')})", "status": status,
                      "link": f"{url}/movie/{movie.get('titleSlug') or movie.get('tmdbId')}", "tracks": hits})
     return {"rows": rows, "total": len(library_movies), "excluded": len(library_movies) - len(rows),
-            "tracks": len(track_list), "origin": origin, "warning": warning}
+            "tracks": len(track_list), "origin": origin, "warning": warning, "timeouts": downloads.TIMEOUT}
 
 
 def setup(params):
@@ -100,7 +103,11 @@ def browse(params):
 
 
 def download(params):
-    """Download one track. The page asks one at a time, so Cancel can stop between files."""
+    """Download one track. The page asks one at a time, so Cancel can stop between files.
+
+    With app=true the HTFanControl app's file (on Google Drive, may include fingerprints) is
+    fetched instead of the AVS attachment.
+    """
     folder = library.find_home(params.get("home")) / "Import"
     if not folder.is_dir():
         raise ValueError("The Import folder does not exist yet. Click Check folder.")
@@ -110,17 +117,54 @@ def download(params):
         raise ValueError("Search results have expired. Search again.")
     # The address comes from our own track list, never from the page.
     track = movie["tracks"][number]
+    kind = "app" if params.get("app") else "file"
+    url = track.get("app_file") if kind == "app" else track.get("file")
+    if not url:
+        return {"ok": False, "kind": kind, "stop": False, "reason": "no download link",
+                "message": f"FAILED: {movie['title']}: no download link"}
     try:
-        name, data = downloads.fetch(track["file"])
+        name, data = downloads.fetch(url, kind)
         saved = downloads.save_new(folder, name, track["label"], data)
     except downloads.Blocked as e:
-        return {"message": f"FAILED: {movie['title']}: {e}", "stop": True}
+        return {"ok": False, "kind": kind, "stop": True, "reason": str(e), "message": f"FAILED: {movie['title']}: {e}"}
     except (ValueError, OSError) as e:
-        return {"message": f"FAILED: {movie['title']}: {e}", "stop": False}
+        return {"ok": False, "kind": kind, "stop": False, "reason": str(e), "message": f"FAILED: {movie['title']}: {e}"}
     log = library.downloads_log(folder)
     log[saved] = dict({k: movie[k] for k in ("title", "year", "video", "radarr_id")}, split=track["split"])
     library.downloads_log(folder, log)
-    return {"message": f"Downloaded: {movie['title']}", "stop": False}
+    return {"ok": True, "kind": kind, "stop": False, "message": f"Downloaded: {movie['title']}"}
+
+
+def pick_files(start):
+    """Show the system's file picker for several .txt or .zip files. Returns their paths."""
+    code = ("import json, sys, tkinter, tkinter.filedialog as f; r = tkinter.Tk(); r.withdraw();"
+            "r.attributes('-topmost', True);"
+            "chosen = f.askopenfilenames(title='Select downloaded wind tracks', initialdir=sys.argv[1],"
+            "filetypes=[('Wind tracks', '*.txt *.zip'), ('All files', '*')]);"
+            "print(json.dumps(list(r.tk.splitlist(chosen))))")
+    done = subprocess.run([sys.executable, "-c", code, start], capture_output=True, encoding="utf-8",
+                          env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    if done.returncode:
+        raise ValueError("Could not open a file dialog. Copy the files into the Import folder by hand.")
+    return json.loads(done.stdout.strip() or "[]")
+
+
+def collect(params):
+    """Move wind tracks you downloaded by hand into Import. The files are picked in our own
+    dialog (never named by the page), and only .txt and .zip files are accepted."""
+    home = library.find_home(params.get("home"))
+    library.create_folders(home)
+    downloads_folder = Path.home() / "Downloads"
+    chosen = pick_files(str(downloads_folder if downloads_folder.is_dir() else Path.home()))
+    messages = []
+    for path in chosen:
+        try:
+            messages.append(f"Moved: {downloads.move_in(home / 'Import', path)}")
+        except (ValueError, OSError) as e:
+            messages.append(f"SKIPPED: {Path(path).name}: {e}")
+    if not chosen:
+        messages.append("No files selected.")
+    return {"messages": messages, "moved": sum(m.startswith("Moved") for m in messages)}
 
 
 def pending(params):
@@ -191,7 +235,7 @@ def upgrades_rename(params):
 
 
 ACTIONS = {"/settings": settings, "/forget": forget, "/search": search, "/setup": setup, "/browse": browse,
-           "/download": download, "/pending": pending, "/import": import_files,
+           "/download": download, "/collect": collect, "/pending": pending, "/import": import_files,
            "/upgrades": upgrades_check, "/rename": upgrades_rename}
 
 

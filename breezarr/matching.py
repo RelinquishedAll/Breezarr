@@ -3,13 +3,37 @@ import difflib
 import re
 from pathlib import Path
 
-from .tracks import edition_of, normalise
+from .tracks import NUMBERS, edition_of, normalise
 
 
 def video_name(movie):
     """The movie's filename without extension: the name HTFanControl looks for."""
     path = (movie.get("movieFile") or {}).get("relativePath") or ""
     return Path(path.replace("\\", "/")).stem
+
+
+def _words(text):
+    """Comparable words: accents and case folded, "II" and "Two" read as 2."""
+    folded = (normalise(w) for w in re.findall(r"[^\W_]+", text))
+    return {NUMBERS.get(f, f) for f in folded if f}
+
+
+def marks(label, reference):
+    """Where a track's title differs from the movie: [[start, end], ...] character ranges.
+
+    Words of the label that do not appear in the reference text (title, year and filename of
+    the movie) are the cause of the doubt, such as "Extended", a wrong year or "1".
+    """
+    known = _words(reference) | {NUMBERS.get(w, w) for w in normalise(reference).split()} \
+        | {"the", "a", "an", "and", "edition", "cut"}
+    found = []
+    for word in re.finditer(r"[^\W_]+", label):
+        if not _words(word.group()) <= known:
+            if found and not label[found[-1][1]:word.start()].strip(" -:,.&'\u2019"):
+                found[-1][1] = word.end()  # neighbouring words form one range
+            else:
+                found.append([word.start(), word.end()])
+    return found
 
 
 def compare(movie, track):
