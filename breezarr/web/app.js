@@ -274,26 +274,76 @@ $("impRen").onclick = () => runImport(true);
 
 // ---- upgraded files ----------------------------------------------------------
 
-let upgraded = [];        // tracks to rename, each remembering its tick
+let upgraded = [];        // tracks to rename, each remembering its tick and checkbox
+
+// Split two filenames into (same start, different middle, same end), cutting at word edges,
+// so only the part that changed is highlighted.
+function splitDiff(a, b) {
+  const edge = c => " ._-()[]".includes(c);
+  let p = 0;
+  while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  while (p > 0 && !(edge(a[p - 1]) || ((p >= a.length || edge(a[p])) && (p >= b.length || edge(b[p]))))) p--;
+  let q = 0;
+  while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++;
+  while (q > 0 && !edge(a[a.length - q])) q--;
+  const cut = text => [text.slice(0, p), text.slice(p, text.length - q), text.slice(text.length - q)];
+  return [cut(a), cut(b)];
+}
+
+function nameCell(tr, tag, parts, mark) {
+  const td = el("td", "", tr);
+  td.className = "t " + (mark === "old" ? "old" : "new");
+  el("span", tag, td).className = "tag";
+  td.append(parts[0]);
+  if (parts[1]) el("span", parts[1], td).className = "d";
+  td.append(parts[2]);
+  return td;
+}
+
+function updateUpgradeCount() {
+  const usable = upgraded.filter(u => !u.clash);
+  const chosen = usable.filter(u => u.on).length;
+  $("upCount").textContent = chosen + " of " + usable.length + " selected";
+  $("upAll").textContent = usable.length && chosen === usable.length ? "Select none" : "Select all";
+}
 
 async function checkUpgrades(messages = []) {
   log("upgradeLog", ["Checking..."]);
   const reply = await api("/upgrades", { url: radarrUrl(), key: $("key").value, remember: $("remember").checked });
   upgraded = reply.items.map(item => ({ ...item, on: !item.guess && !item.clash }));
   $("upgrades").textContent = "";
-  $("upActions").hidden = !upgraded.length;
+  $("upActions").hidden = $("upBar").hidden = !upgraded.length;
+  const table = el("table", "", $("upgrades"));
+  table.className = "renames";
   for (const item of upgraded) {
-    const row = el("div", "", $("upgrades"));
-    const box = tick(item.file + "  \u2192  " + item.new, item.on, row, v => item.on = v);
-    box.disabled = item.clash;
-    if (item.guess) el("small", " Matched by title and year only: check it is the same cut.", row);
-    if (item.clash) el("small", " A track with the new name already exists, so it is left alone.", row);
+    const [oldParts, newParts] = splitDiff(item.file, item.new);
+    const top = el("tr", "", table), bottom = el("tr", "", table);
+    bottom.className = "end";
+    const cell = el("td", "", top);
+    cell.className = "c"; cell.rowSpan = 2;
+    const box = el("input", "", cell);
+    box.type = "checkbox"; box.checked = item.on; box.disabled = item.clash;
+    box.setAttribute("aria-label", "Rename " + item.file);
+    box.onchange = () => { item.on = box.checked; updateUpgradeCount(); };
+    item.box = box;
+    nameCell(top, "now", oldParts, "old");
+    const target = nameCell(bottom, "to", newParts, "new");
+    if (item.guess) el("small", "Matched by title and year only: check it is the same cut.", target);
+    if (item.clash) el("small", "A track with the new name already exists, so it is left alone.", target);
   }
+  updateUpgradeCount();
   const summary = upgraded.length
     ? upgraded.length + " track(s) no longer match their movie file."
     : "All " + reply.checked + " tracks match their movie files.";
   log("upgradeLog", [...messages, summary, ...(reply.warning ? [reply.warning] : [])]);
 }
+
+$("upAll").onclick = () => {
+  const usable = upgraded.filter(u => !u.clash);
+  const on = !usable.every(u => u.on);
+  usable.forEach(u => { u.on = u.box.checked = on; });
+  updateUpgradeCount();
+};
 
 $("upCheck").onclick = () => busy(() => checkUpgrades(), "upgradeLog");
 $("upRename").onclick = () => busy(async () => {
