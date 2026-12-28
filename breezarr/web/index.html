@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="token" content="__TOKEN__">
+<title>Breezarr</title>
+<link rel="stylesheet" href="/style.css">
+
+<h1>Breezarr</h1>
+
+<h2>Settings</h2>
+<div><label for="url">Radarr address</label>
+  <button class="info" data-tip="Network address of your Radarr instance. Format: 127.0.0.1:7878">i</button></div>
+<div class="row">
+  <input id="url" placeholder="127.0.0.1:7878">
+  <label><input type="checkbox" id="ssl"> SSL</label>
+</div>
+<div><label for="key">API key</label>
+  <button class="info" data-tip="Your Radarr API key, used to read your movie library. Found in Radarr under Settings > General > Security. More info in the Readme.">i</button></div>
+<input id="key" type="password" autocomplete="off">
+<div><label for="home">HTFanControl folder</label>
+  <button class="info" data-tip="Where HTFanControl is installed. Used to find your existing wind tracks and save new ones.">i</button></div>
+<input id="home" placeholder="C:\HTFanControl">
+<p><button id="browse">Locate HTFanControl.exe</button> <button id="check">Check folder</button> <span id="folderMsg"></span></p>
+<div><label><input type="checkbox" id="remember"> Remember these settings on this computer</label>
+  <button class="info" data-tip="Saves your settings, including the API key. Only use this on a computer you trust. See the Readme.">i</button></div>
+<p><button id="forget">Forget saved settings</button></p>
+
+<h2>Search</h2>
+<div><label><input type="checkbox" id="exclude"> Exclude owned</label>
+  <button class="info" data-tip="Check your windtracks folder first and leave out movies you already have a track for.">i</button></div>
+<div><label><input type="checkbox" id="showClose" checked> Include close matches</label>
+  <button class="info" data-tip="Also show uncertain matches. Check each one and confirm it before downloading.">i</button></div>
+<p><button id="go">Search</button> <span id="msg"></span></p>
+
+<div id="actions" hidden>
+  <label><input type="checkbox" id="all"> Select all found matches</label>
+  <p><button id="dlSel">Download Selected</button> <button id="dlAll">Download All</button>
+    <button class="info" data-tip="Try to download all found and confirmed matches into HTFanControl\Import. If that fails, download them with the file links and save them into the Import folder.">i</button>
+    <button id="cancel" hidden>Cancel downloads</button></p>
+  <pre id="downloadLog"></pre>
+</div>
+<div id="out"></div>
+
+<h2>Import &amp; Renaming</h2>
+<p><button id="refresh">Show files in Import</button>
+  <button class="info" data-tip="Show the unprocessed downloads in the Import folder. Review and double-check the matches.">i</button></p>
+<div id="files"></div>
+<div><label><input type="checkbox" id="replace"> Replace tracks that already exist in windtracks</label>
+  <button class="info" data-tip="Overwrite the old copy with the new one if a track for that title already exists.">i</button></div>
+<div><label><input type="checkbox" id="lite"> Lite import (drop audio fingerprints)</label>
+  <button class="info" data-tip="Keep only the wind track from zip files and leave out the audio fingerprints. Much smaller. Do not use this if you sync with a microphone (audio sync).">i</button></div>
+<p><button id="imp">Import</button>
+  <button class="info" data-tip="Move new wind tracks into the HTFanControl library, keeping their filenames.">i</button>
+  <button id="impRen">Import &amp; Rename</button>
+  <button class="info" data-tip="Rename wind tracks to match your movie filenames, then move them into the HTFanControl library. HTFanControl needs matching names to play the wind effects.">i</button></p>
+<pre id="importLog"></pre>
+
+<div id="tip" role="tooltip" hidden></div>
+<script src="/app.js"></script>

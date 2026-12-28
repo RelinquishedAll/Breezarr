@@ -1,0 +1,220 @@
+"""The local web page and the small API behind it.
+
+Security: listens on this computer only, checks the Host header, and every
+action needs a random token that only our own page receives.
+"""
+import json
+import os
+import secrets
+import subprocess
+import sys
+import threading
+import webbrowser
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from . import config, downloads, library, matching, radarr, tracks
+
+PORT = 8765
+WEB = Path(__file__).parent / "web"
+TOKEN = secrets.token_urlsafe(32)
+PAGES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+         "/style.css": ("style.css", "text/css")}
+
+movies = {}               # results of the last search, by id
+lock = threading.Lock()   # one action at a time, so files are never written twice at once
+
+
+# ---- actions: each takes the page's request and returns a reply ---------------
+
+def settings(params):
+    return config.public_settings()
+
+
+def forget(params):
+    config.forget()
+    return config.public_settings()
+
+
+def search(params):
+    url = radarr.clean_url(params.get("url"))
+    key = (params.get("key") or "").strip() or config.stored_key(url)
+    if not url or not key:
+        raise ValueError("Enter your Radarr address and API key.")
+    library_movies = radarr.movies_with_files(url, key)
+
+    home_text = (params.get("home") or "").strip()
+    if params.get("remember"):
+        config.save(url, home_text, key)
+
+    home, warning, owned = None, "", None
+    if home_text or params.get("exclude"):
+        home = library.find_home(home_text)
+        warning = library.sync_index(home)
+    if params.get("exclude"):
+        owned = library.owned_checker(home)
+
+    track_list, origin = tracks.load_tracks()
+    movies.clear()
+    rows = []
+    for movie in sorted(library_movies, key=lambda m: tracks.normalise(m["title"])):
+        video = matching.video_name(movie)
+        if owned and owned(movie, video):
+            continue
+        status, hits = matching.match(movie, track_list)
+        ident = str(len(rows))
+        movies[ident] = {"title": movie["title"], "year": movie.get("year"), "video": video, "tracks": hits}
+        rows.append({"id": ident, "title": f"{movie['title']} ({movie.get('year')})", "status": status,
+                     "link": f"{url}/movie/{movie.get('titleSlug') or movie.get('tmdbId')}", "tracks": hits})
+    return {"rows": rows, "total": len(library_movies), "excluded": len(library_movies) - len(rows),
+            "tracks": len(track_list), "origin": origin, "warning": warning}
+
+
+def setup(params):
+    home = library.find_home(params.get("home"))
+    if params.get("create"):
+        library.create_folders(home)
+    warning = library.sync_index(home)
+    return {"home": str(home), "missing": library.missing_folders(home), "warning": warning}
+
+
+def browse(params):
+    """Show the system's file picker. A separate process keeps tkinter happy."""
+    code = ("import tkinter, tkinter.filedialog as f; r = tkinter.Tk(); r.withdraw(); r.attributes('-topmost', True);"
+            "print(f.askopenfilename(title='Locate HTFanControl.exe',"
+            "filetypes=[('HTFanControl', 'HTFanControl*'), ('All files', '*')]))")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8",
+                          env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    if done.returncode:
+        raise ValueError("Could not open a file dialog. Type the folder path instead.")
+    chosen = done.stdout.strip()
+    return {"home": str(Path(chosen).parent) if chosen else ""}
+
+
+def download(params):
+    """Download one track. The page asks one at a time, so Cancel can stop between files."""
+    folder = library.find_home(params.get("home")) / "Import"
+    if not folder.is_dir():
+        raise ValueError("The Import folder does not exist yet. Click Check folder.")
+    movie = movies.get(str(params.get("id")))
+    number = params.get("track")
+    if not movie or not isinstance(number, int) or not 0 <= number < len(movie["tracks"]):
+        raise ValueError("Search results have expired. Search again.")
+    # The address comes from our own track list, never from the page.
+    track = movie["tracks"][number]
+    try:
+        name, data = downloads.fetch(track["file"])
+        saved = downloads.save_new(folder, name, track["label"], data)
+    except downloads.Blocked as e:
+        return {"message": f"FAILED: {movie['title']}: {e}", "stop": True}
+    except (ValueError, OSError) as e:
+        return {"message": f"FAILED: {movie['title']}: {e}", "stop": False}
+    log = library.downloads_log(folder)
+    log[saved] = dict({k: movie[k] for k in ("title", "year", "video")}, split=track["split"])
+    library.downloads_log(folder, log)
+    return {"message": f"Downloaded: {movie['title']}", "stop": False}
+
+
+def pending(params):
+    """List what is waiting in Import, with a movie for each where possible."""
+    folder = library.find_home(params.get("home")) / "Import"
+    log = library.downloads_log(folder)
+    files = []
+    for f in library.track_files(folder):
+        info = log.get(f.name)
+        files.append({"name": f.name, "movie": f"{info['title']} ({info['year']})" if info else "",
+                      "guess": "" if info else matching.guess_movie(f.name, movies)})
+    return {"files": files, "movies": [{"id": k, "title": f"{m['title']} ({m['year']})"} for k, m in movies.items()]}
+
+
+def import_files(params):
+    home = library.find_home(params.get("home"))
+    library.create_folders(home)
+    log = library.downloads_log(home / "Import")
+    # Only names that really are in Import are accepted, never paths from the page.
+    present = {f.name for f in library.track_files(home / "Import")}
+    messages, rows = [], []
+    for item in params.get("items", []):
+        name = item.get("name")
+        if name not in present:
+            continue
+        movie = log.get(name) or movies.get(str(item.get("id"))) or {}
+        try:
+            saved = library.import_file(home, name, movie, params.get("rename"), params.get("replace"), params.get("lite"))
+        except (ValueError, OSError, zipfile.BadZipFile) as e:
+            messages.append(f"SKIPPED: {name}: {e}")
+            continue
+        present.discard(name)
+        log.pop(name, None)
+        messages.append(f"Imported: {name} -> {saved}")
+        if movie.get("title"):
+            rows.append(library.index_row(movie, saved, name))
+    library.downloads_log(home / "Import", log)
+    warning = library.sync_index(home, rows)
+    return {"messages": messages + ([warning] if warning else [])}
+
+
+ACTIONS = {"/settings": settings, "/forget": forget, "/search": search, "/setup": setup, "/browse": browse,
+           "/download": download, "/pending": pending, "/import": import_files}
+
+
+# ---- web server ---------------------------------------------------------------
+
+class Handler(BaseHTTPRequestHandler):
+    def reply(self, code, body, kind="application/json"):
+        self.send_response(code)
+        self.send_header("Content-Type", kind + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def local_host(self):
+        """Refuse other host names: blocks a website that points its domain at 127.0.0.1."""
+        port = self.server.server_address[1]
+        return self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
+
+    def do_GET(self):
+        if not self.local_host() or self.path not in PAGES:
+            return self.reply(404, b"{}")
+        name, kind = PAGES[self.path]
+        body = (WEB / name).read_bytes()
+        if name == "index.html":
+            body = body.replace(b"__TOKEN__", TOKEN.encode())
+        self.reply(200, body, kind)
+
+    def do_POST(self):
+        sent = self.headers.get("X-Token", "").encode()
+        if not self.local_host() or self.path not in ACTIONS or not secrets.compare_digest(sent, TOKEN.encode()):
+            return self.reply(403, b'{"error": "Please reload the page."}')
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 <= length <= 1_000_000:
+                raise ValueError("Request too large.")
+            params = json.loads(self.rfile.read(length))
+            with lock:
+                result = ACTIONS[self.path](params)
+            self.reply(200, json.dumps(result).encode())
+        except Exception as e:  # show the reason in the page instead of failing silently
+            self.reply(400, json.dumps({"error": str(e)}).encode())
+
+    def log_message(self, *args):
+        pass  # keep the console quiet
+
+
+def main():
+    address = f"http://127.0.0.1:{PORT}"
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    except OSError:
+        sys.exit(f"Port {PORT} is busy. Is Breezarr already running?")
+    print(f"Breezarr: {address}  (Ctrl+C to stop)")
+    if "--no-browser" not in sys.argv:
+        webbrowser.open(address)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass

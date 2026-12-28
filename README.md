@@ -1,0 +1,106 @@
+# Breezarr
+
+Finds [HTFanControl](https://github.com/nicko88/HTFanControl) wind tracks for the
+movies in your Radarr library, then renames and imports them.
+
+The track list comes from [Wind Track Finder](https://sreenathkc.github.io/avs-windtracks/)
+by [sreenathkc](https://github.com/sreenathkc/avs-windtracks). Breezarr reads its public page
+and copies none of its code. Titles and links from HTFanControl's own track list are added
+too (checked at most once a day). **app file** links open in your browser.
+All credit for the tracks goes to their authors on
+[AVS Forum](https://www.avsforum.com/threads/4d-theater-wind-effect-diy-home-theater-project.3152346/).
+
+## What it does and doesn't do
+
+- It matches your Radarr library to the tracks listed, and renames and imports tracks you have downloaded into HTFanControl's `windtracks` folder.
+- It does not include any wind tracks. They belong to their authors.
+- It does not get around AVS Forum's block on automated downloads. If AVS refuses, it stops and you download by hand.
+- It does not bulk-download tracks or repeatedly poll anyone's servers.
+- It only talks to Radarr (your address), the Wind Track Finder page, HTFanControl's track list, and avsforum.com links. Your API key stays on your computer.
+
+## Requirements
+
+- Python 3.8 or newer (no extra packages)
+- Radarr, and its API key (Settings > General > Security)
+- HTFanControl
+
+## Run
+
+    python breezarr.py
+
+A page opens at http://127.0.0.1:8765. Add `--no-browser` to only start the server.
+
+## Use
+
+1. Enter the Radarr address (tick **SSL** if you use https) and API key, and choose your HTFanControl folder.
+2. Click **Search**.
+3. Get tracks: use a **file** link and save into the `Import` folder.
+   The Download buttons also try, but AVS currently refuses automated downloads.
+4. Under **Import & Renaming**, check the movie for each file, then **Import & Rename**.
+
+| Colour | Meaning |
+|---|---|
+| Green | Title, year and cut agree |
+| Orange | Probably right; confirm it yourself |
+| Grey | No track found |
+
+Always glance at the downloaded file: a matching title does not guarantee the same cut.
+
+## Lite import
+
+Most tracks from HTFanControl come as a zip holding the wind track (`commands.txt`) and
+an audio fingerprint file, which is most of the size. The fingerprints are only used to
+sync with a microphone. If you play through Plex, Kodi and the like over the network,
+tick **Lite import** to keep just the wind track (saved as a `.txt`). Leave it off if you
+use audio sync: HTFanControl fails without the fingerprints.
+
+## The index
+
+`windtracks/windtracks_index.csv` lists the tracks you have. It is brought up to date
+on **Check folder**, **Search** and **Import**, including files you added or removed by hand.
+Titles for hand-added files are guessed from their names.
+
+## Your API key
+
+A Radarr API key gives **full control** of Radarr, so treat it like a password.
+
+- It is only saved if you tick **Remember**. Only do this on a computer you trust; leaving it unticked is safest. **Forget saved settings** deletes it.
+- Windows: encrypted for your Windows account. Other systems: a file only your user can read.
+- It is never sent back to the web page, and only used with the address it was saved for.
+- It does not protect against malware running as you, or other people using your account.
+- Over `http://` the key crosses your network unencrypted. Do not expose Radarr or
+  this program to the internet. This program only listens on your own computer.
+
+Settings live in `%APPDATA%\breezarr` (Windows) or `~/.config/breezarr`.
+The environment variables `RADARR_URL`, `RADARR_API_KEY`, `HTFC_DIR` and
+`BREEZARR_DATA` can be used instead of, or to relocate, saved settings.
+
+## Your own track list
+
+Put `tracks.csv` (columns `title,url`) or `tracks.html` (saved page source of Wind
+Track Finder) next to `breezarr.py` to use it instead of the website.
+
+## Code
+
+| File | Job |
+|---|---|
+| `breezarr/config.py` | Settings and API key |
+| `breezarr/radarr.py` | Reads the library |
+| `breezarr/tracks.py` | Loads and reads the track list |
+| `breezarr/matching.py` | Matches tracks to movies |
+| `breezarr/library.py` | HTFanControl folder, import, index |
+| `breezarr/downloads.py` | AVS downloads |
+| `breezarr/server.py` | Local web server |
+| `breezarr/web/` | The page |
+
+Run the tests with `python -m unittest discover tests`.
+
+## Ideas for later
+
+Run as a background service or Docker container, check for new tracks on a schedule,
+and react to Radarr's webhook when a movie is downloaded. The matching and import
+code does not depend on the web page, so these can be added alongside it.
+
+## Licence
+
+MIT, see `LICENSE`. Wind Track Finder and HTFanControl are separate projects with their own authors and terms.

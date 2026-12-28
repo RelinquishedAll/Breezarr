@@ -1,0 +1,22 @@
+html { background: #f2f4f7; }
+body { font: 15px system-ui, sans-serif; color: #111; max-width: 900px; margin: 24px auto; padding: 8px 24px 24px;
+       background: #fff; border-radius: 12px; }
+h2 { border-bottom: 2px solid #ccc; padding-bottom: 4px; margin-top: 28px; }
+input:not([type=checkbox]) { display: block; width: 100%; box-sizing: border-box; padding: 6px; margin: 2px 0 10px; }
+label, small { display: block; }
+div > label { display: inline-block; }
+button { padding: 8px 20px; }
+table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #999; vertical-align: top; }
+tr.group th { font-size: 1.1em; padding-top: 14px; }
+tr.group button { padding: 0; width: 28px; margin-right: 8px; }
+tr.found { background: #c8efc8; color: #000; }
+tr.close { background: #ffdca8; color: #000; }
+tr.none { background: #ddd; color: #000; }
+pre { white-space: pre-wrap; }
+.row { display: flex; gap: 12px; align-items: baseline; }
+.row input[type=text], .row input:not([type]) { flex: 1; }
+button.info { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 1px solid #667; background: #fff; color: #334; font: italic bold 13px Georgia, serif; cursor: pointer; vertical-align: middle; }
+#tip { position: absolute; max-width: 320px; padding: 8px 10px; background: #222; color: #fff; border-radius: 6px; font-size: 13px; line-height: 1.4; }
+#downloadLog { margin: 20px 0; }
+#downloadLog:empty, #importLog:empty { display: none; }
