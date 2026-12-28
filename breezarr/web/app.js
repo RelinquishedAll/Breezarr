@@ -283,7 +283,11 @@ function drawQueue() {
     if (item.state === "run") {
       const bar = el("div", "", status);   // fills over the time the download may take before giving up
       bar.className = "bar";
-      el("div", "", bar).style.animationDuration = data.timeouts[item.app ? "app" : "file"] + "s";
+      const fill = el("div", "", bar);
+      fill.style.animationDuration = data.timeouts[item.app ? "app" : "file"] + "s, 1.2s";
+      const wind = el("img", "", fill);   // the thumb rides on the leading edge of the fill
+      wind.src = "/wind.png";
+      wind.alt = "";
       el("small", "Downloading", status);
     } else {
       status.textContent = STATES[item.state];

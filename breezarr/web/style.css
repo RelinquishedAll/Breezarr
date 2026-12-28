@@ -48,8 +48,13 @@ tr.dl-wait, tr.dl-run { background: #d6e9ff; }
 tr.dl-ok { background: #c8efc8; }
 tr.dl-fail { background: #ffdca8; }
 tr.dl-cancel { background: #ddd; }
-.bar { width: 160px; height: 8px; background: #fff; border: 1px solid #7a9cc6; border-radius: 4px; overflow: hidden; }
-.bar > div { height: 100%; width: 0; background: #3b82d6; animation: fill linear forwards; }
+.bar { position: relative; width: 160px; height: 8px; margin: 8px 12px 4px 0; background: #fff; border: 1px solid #7a9cc6; border-radius: 4px; }
+.bar > div { position: relative; height: 100%; width: 0; border-radius: 4px; background-color: #3b82d6;
+  background-image: repeating-linear-gradient(45deg, #3b82d6 0, #3b82d6 7px, #9cc8f5 7px, #9cc8f5 14px);
+  background-size: 19.8px 19.8px;
+  animation: fill linear forwards, stripes linear infinite; }
+.bar > div > img { position: absolute; top: 50%; right: 0; width: 24px; height: 24px; transform: translate(50%, -50%); }
 @keyframes fill { to { width: 100%; } }
+@keyframes stripes { to { background-position: 19.8px 0; } }
 @media (prefers-reduced-motion: reduce) { .bar > div { animation: none; width: 50%; } }
 table.results tr.groupend td { text-align: left; }

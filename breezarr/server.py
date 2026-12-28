@@ -20,7 +20,7 @@ PORT = 8765
 WEB = Path(__file__).parent / "web"
 TOKEN = secrets.token_urlsafe(32)
 PAGES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-         "/style.css": ("style.css", "text/css")}
+         "/style.css": ("style.css", "text/css"), "/wind.png": ("wind.png", "image/png")}
 
 movies = {}               # results of the last search, by id
 renames = {}              # results of the last upgrade check, by id
