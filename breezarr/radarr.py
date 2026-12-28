@@ -9,10 +9,12 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """A redirect would carry the API key to wherever it points, so refuse it."""
 
     def redirect_request(self, *args, **kwargs):
+        """Never follow the redirect."""
         return None
 
 
 def clean_url(text):
+    """Tidy the typed Radarr address: trim spaces and slashes, add http:// if no scheme is given."""
     url = (text or "").strip().rstrip("/")
     if url and not re.match(r"https?://", url):
         url = "http://" + url
@@ -20,6 +22,7 @@ def clean_url(text):
 
 
 def movies_with_files(url, key):
+    """All movies in Radarr that have a file on disk. Raises ValueError with a readable message on failure."""
     request = urllib.request.Request(url + "/api/v3/movie", headers={"X-Api-Key": key})
     try:
         with urllib.request.build_opener(_NoRedirect).open(request, timeout=30) as response:

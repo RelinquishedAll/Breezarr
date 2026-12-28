@@ -8,4 +8,4 @@ library   the HTFanControl folder: import, rename, index
 downloads fetches track files from AVS Forum
 server    the local web page and its API
 """
-__version__ = "0.8"
+__version__ = "0.9.0-beta"

@@ -1,5 +1,7 @@
 # Breezarr
 
+> **Beta (0.9.0).** It works for its author, but it is new. Please report problems (see [Known limitations and feedback](#known-limitations-and-feedback)).
+
 Finds [HTFanControl](https://github.com/nicko88/HTFanControl) wind tracks for the
 movies in your Radarr library, then renames and imports them.
 
@@ -17,6 +19,13 @@ All credit for the tracks goes to their authors on
 - It does not get around AVS Forum's block on automated downloads. If AVS refuses, it stops and you download by hand.
 - It does not bulk-download tracks or repeatedly poll anyone's servers. Downloads run one at a time, only for the movies you ticked, and stop at the first refusal from a site.
 - It only talks to Radarr (your address), the Wind Track Finder page, HTFanControl's track list, avsforum.com links, and, only when you tick **Prefer Fingerprint**, the HTFanControl app's files on Google Drive (with a pause between files). Your API key stays on your computer.
+
+## Tested on
+
+Automated tests and a scripted browser run cover the matching, import, rename, upgrade check,
+the download list and the security checks, using a pretend Radarr. The author has used it by
+hand with a real Radarr on Windows. Not yet tried by anyone else: Linux and macOS, other
+Radarr versions, and automatic downloads from AVS Forum and Google Drive (AVS currently refuses them).
 
 ## Requirements
 
@@ -121,6 +130,17 @@ Track Finder) next to `breezarr.py` to use it instead of the website.
 | `breezarr/web/` | The page |
 
 Run the tests with `python -m unittest discover tests`.
+
+## Known limitations and feedback
+
+- AVS Forum refuses automated downloads, so expect to use the manual download buttons and **Collect manual downloads**.
+- Tracks split into parts (so far only the Lord of the Rings films) cannot be played by HTFanControl as parts. Breezarr leaves them alone; use a whole-movie track.
+- When a movie has several candidate tracks, the automatic download takes the first usable one. The others have their own manual buttons.
+- Matching is by title, year and edition. Always check that the track is for the same cut as your file.
+- Only Radarr is supported for now.
+
+Found a bug or a wrong match? Open an issue on GitHub or reply in the AVS Forum thread, with
+what you clicked and what you expected. Never post your API key.
 
 ## Ideas for later
 

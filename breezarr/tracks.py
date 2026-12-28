@@ -78,6 +78,7 @@ def part_number(stem):
 
 
 def is_split_name(stem):
+    """True if the file name looks like one part of a split movie."""
     return part_number(stem) > 0
 
 
@@ -85,10 +86,12 @@ class _FinderPage(HTMLParser):
     """Collect the table rows of the Wind Track Finder page."""
 
     def __init__(self):
+        """Start with no rows read yet."""
         super().__init__()
         self.rows, self.row, self.href = [], None, ""
 
     def handle_starttag(self, tag, attrs):
+        """Note table rows, cells and links as they open."""
         attrs = dict(attrs)
         if tag == "tr" and "data-s" in attrs:
             self.row = {"cells": [], "links": {}}
@@ -103,12 +106,14 @@ class _FinderPage(HTMLParser):
             self.row["cells"][-1] += " "
 
     def handle_endtag(self, tag):
+        """Close the cell or row that just ended."""
         if tag == "tr":
             self.row = None
         elif tag == "a":
             self.href = ""
 
     def handle_data(self, data):
+        """Collect the text inside the current cell."""
         if self.row is None or not self.row["cells"]:
             return
         self.row["cells"][-1] += data
@@ -118,6 +123,7 @@ class _FinderPage(HTMLParser):
 
 
 def parse_finder(html):
+    """Read the Wind Track Finder page source into track entries."""
     page = _FinderPage()
     page.feed(html)
     result = []

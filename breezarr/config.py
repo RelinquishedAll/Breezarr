@@ -56,6 +56,7 @@ def _dpapi(function_name, data):
 
 
 def _seal(key):
+    """Turn the API key into something safe to store (Windows: encrypted for this account)."""
     raw, method = key.encode(), "plain"
     if sys.platform == "win32":
         raw, method = _dpapi("CryptProtectData", raw), "dpapi"
@@ -63,6 +64,7 @@ def _seal(key):
 
 
 def _unseal(sealed):
+    """Reverse _seal and return the API key."""
     raw = base64.b64decode(sealed["value"])
     if sealed["method"] == "dpapi":
         raw = _dpapi("CryptUnprotectData", raw)
@@ -70,6 +72,7 @@ def _unseal(sealed):
 
 
 def load():
+    """Read the saved settings; an empty dict if there are none or they are unreadable."""
     try:
         return json.loads((data_dir() / "settings.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -77,10 +80,12 @@ def load():
 
 
 def save(url, home, key):
+    """Save the Radarr address, HTFanControl folder and sealed key in a private file."""
     write_private(data_dir() / "settings.json", json.dumps({"url": url, "home": home, "key": _seal(key)}))
 
 
 def forget():
+    """Delete the saved settings, including the key."""
     (data_dir() / "settings.json").unlink(missing_ok=True)
 
 

@@ -30,15 +30,18 @@ def find_home(text):
 
 
 def missing_folders(home):
+    """Names of the Import and windtracks folders that do not exist yet."""
     return [name for name in ("Import", "windtracks") if not (home / name).is_dir()]
 
 
 def create_folders(home):
+    """Create the Import and windtracks folders if they are missing."""
     for name in ("Import", "windtracks"):
         (home / name).mkdir(exist_ok=True)
 
 
 def track_files(folder):
+    """The .txt and .zip wind track files in a folder, sorted by name."""
     if not folder.is_dir():
         return []
     return sorted(f for f in folder.iterdir() if f.is_file() and f.suffix.lower() in TYPES)
@@ -117,6 +120,7 @@ def owned_checker(home):
     titles |= {(normalise(t), y) for t, y in (title_from_filename(f.stem) for f in files) if y}
 
     def owned(movie, video):
+        """True if this movie already has a track, by exact file name or by title and year."""
         return video.lower() in stems or (normalise(movie["title"]), str(movie.get("year"))) in titles
 
     return owned
@@ -186,6 +190,7 @@ def import_file(home, name, movie, rename, replace, lite=False):
 
 
 def index_row(movie, saved, source):
+    """One row of the index file: which movie a saved track belongs to and where it came from."""
     return {"title": movie["title"], "year": str(movie["year"]), "file": saved, "source": source,
             "imported": datetime.date.today().isoformat(), "radarr_id": str(movie.get("radarr_id") or ""),
             "split": "yes" if movie.get("split") else ""}

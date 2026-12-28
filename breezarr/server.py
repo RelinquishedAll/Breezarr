@@ -30,10 +30,12 @@ lock = threading.Lock()   # one action at a time, so files are never written twi
 # ---- actions: each takes the page's request and returns a reply ---------------
 
 def settings(params):
+    """Saved settings for the page (never includes the API key)."""
     return config.public_settings()
 
 
 def forget(params):
+    """Delete the saved settings."""
     config.forget()
     return config.public_settings()
 
@@ -52,6 +54,7 @@ def radarr_library(params):
 
 
 def search(params):
+    """Read the Radarr library, match it to the available tracks and return the result rows for the page."""
     url, library_movies, home_text = radarr_library(params)
 
     home, warning, owned = None, "", None
@@ -82,6 +85,7 @@ def search(params):
 
 
 def setup(params):
+    """Check (and optionally create) the Import and windtracks folders and refresh the index."""
     home = library.find_home(params.get("home"))
     if params.get("create"):
         library.create_folders(home)
@@ -180,6 +184,7 @@ def pending(params):
 
 
 def import_files(params):
+    """Import or rename the files the person ticked in the Import folder."""
     home = library.find_home(params.get("home"))
     library.create_folders(home)
     log = library.downloads_log(home / "Import")
@@ -242,7 +247,9 @@ ACTIONS = {"/settings": settings, "/forget": forget, "/search": search, "/setup"
 # ---- web server ---------------------------------------------------------------
 
 class Handler(BaseHTTPRequestHandler):
+    """Serves the page and the actions, only to this computer and only with the per-run token."""
     def reply(self, code, body, kind="application/json"):
+        """Send a response with the security headers on every reply."""
         self.send_response(code)
         self.send_header("Content-Type", kind + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -258,6 +265,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
 
     def do_GET(self):
+        """Serve the page files."""
         if not self.local_host() or self.path not in PAGES:
             return self.reply(404, b"{}")
         name, kind = PAGES[self.path]
@@ -267,6 +275,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, body, kind)
 
     def do_POST(self):
+        """Run an action: needs a local Host header and the per-run token."""
         sent = self.headers.get("X-Token", "").encode()
         if not self.local_host() or self.path not in ACTIONS or not secrets.compare_digest(sent, TOKEN.encode()):
             return self.reply(403, b'{"error": "Please reload the page."}')
@@ -282,10 +291,12 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, json.dumps({"error": str(e)}).encode())
 
     def log_message(self, *args):
+        """Keep the console quiet."""
         pass  # keep the console quiet
 
 
 def main():
+    """Start the local server and open the page."""
     address = f"http://127.0.0.1:{PORT}"
     try:
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)

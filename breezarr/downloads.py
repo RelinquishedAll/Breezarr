@@ -43,6 +43,7 @@ class _SameSiteOnly(urllib.request.HTTPRedirectHandler):
     kind = "file"
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        """Follow a redirect only if it stays on the sites this kind of download may use."""
         if not allowed(newurl, self.kind):
             raise Blocked(f"The site redirected elsewhere. {MANUAL}")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
