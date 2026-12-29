@@ -59,11 +59,35 @@ def read_index(folder):
 
 
 def title_from_filename(stem):
-    """Best guess at (title, year) for a track that was added by hand."""
-    found = re.match(r"(.+?)[ ._\[(]+((?:19|20)\d\d)(?!\d)", stem)
-    if not found:
-        return stem, ""
-    return re.sub(r"[._]+", " ", found.group(1)).strip(), found.group(2)
+    """Best guess at (title, year) for a track that was added by hand.
+
+    A year in brackets, like Radarr writes it, wins: "Blade Runner 2049 (2017)" is the
+    film from 2017, not "Blade Runner" from 2049. Only without brackets is a bare year used.
+    """
+    found = re.match(r"(.+?)[ ._]*[(\[]((?:19|20)\d\d)[)\]]", stem)
+    if found:
+        title, year = found.group(1), found.group(2)
+    else:  # no brackets: the last bare year, so "Blade.Runner.2049.2017.1080p" is 2017
+        bare = list(re.finditer(r"[ ._]((?:19|20)\d\d)(?!\d)", stem))
+        if not bare or not stem[:bare[-1].start()].strip(" ._"):
+            return stem, ""
+        title, year = stem[:bare[-1].start()], bare[-1].group(1)
+    return re.sub(r"[._]+", " ", title).strip(), year
+
+
+def id_tags(stem):
+    """The movie ids Radarr puts in file names, e.g. {imdb-tt1856101} {tmdb-335984}, as ("imdb", "tt1856101")."""
+    return [(kind.lower(), value.lower()) for kind, value in re.findall(r"\{(imdb|tmdb)-([^}]+)\}", stem, re.I)]
+
+
+def movie_ids(movie):
+    """The same kind of ids for a Radarr movie."""
+    ids = []
+    if movie.get("imdbId"):
+        ids.append(("imdb", str(movie["imdbId"]).lower()))
+    if movie.get("tmdbId"):
+        ids.append(("tmdb", str(movie["tmdbId"]).lower()))
+    return ids
 
 
 def sync_index(home, new_rows=(), library_movies=()):
@@ -80,6 +104,7 @@ def sync_index(home, new_rows=(), library_movies=()):
     old = read_index(folder)
     known = {row["file"]: dict(row) for row in [*old, *new_rows]}
     current = {video_name(m).lower(): str(m["id"]) for m in library_movies if m.get("id") is not None and video_name(m)}
+    by_tag = {tag: str(m["id"]) for m in library_movies if m.get("id") is not None for tag in movie_ids(m)}
     rows = []
     for f in track_files(folder):
         row = known.get(f.name)
@@ -90,6 +115,8 @@ def sync_index(home, new_rows=(), library_movies=()):
         row = {k: row.get(k) or "" for k in FIELDS}
         if not row["radarr_id"] and f.stem.lower() in current:
             row["radarr_id"] = current[f.stem.lower()]
+        if not row["radarr_id"]:  # a hand-renamed track still carries the movie's id tag
+            row["radarr_id"] = next((by_tag[t] for t in id_tags(f.stem) if t in by_tag), "")
         rows.append(row)
     try:
         with (folder / INDEX).open(encoding="utf-8-sig") as f:
@@ -163,7 +190,12 @@ def inspect(data, lite=False):
 
 
 def import_file(home, name, movie, rename, replace, lite=False):
-    """Move one file from Import to windtracks. Returns the new filename."""
+    """Move one file from Import to windtracks. Returns (new filename, note).
+
+    A track that already exists is left alone unless "replace" is on, with one exception:
+    a full zip (with fingerprints) takes the place of a plain .txt for the same movie, because
+    it is the same track plus more. Raises ValueError, with the reason, when the file is skipped.
+    """
     source = home / "Import" / name
     if source.stat().st_size > LIMIT:
         raise ValueError("file is too large")
@@ -179,14 +211,23 @@ def import_file(home, name, movie, rename, replace, lite=False):
 
     target = home / "windtracks" / (stem + extension)
     clashes = [p for p in (target.with_name(stem + e) for e in TYPES) if p.exists()]
+    note = ""
     if clashes and not replace:
-        raise ValueError(f"{clashes[0].name} already exists in windtracks")
+        existing = clashes[0].name
+        if extension == ".zip" and all(c.suffix.lower() == ".txt" for c in clashes):
+            note = f"replaced {existing}, which has no fingerprints"
+        elif source.suffix.lower() == ".zip" and lite and extension == ".txt":
+            raise ValueError(f"{existing} already exists, and Lite import would add nothing to it")
+        elif extension == ".txt" and any(c.suffix.lower() == ".zip" for c in clashes):
+            raise ValueError(f"{existing} already exists and has fingerprints. Tick Replace tracks to overwrite it")
+        else:
+            raise ValueError(f"{existing} already exists. Tick Replace tracks to overwrite it")
     target.write_bytes(data)
     for old in clashes:
         if old.name.lower() != target.name.lower():
             old.unlink()  # HTFanControl would otherwise keep loading the old one
     source.unlink()  # only after the new copy is safely written
-    return target.name
+    return target.name, note
 
 
 def index_row(movie, saved, source):

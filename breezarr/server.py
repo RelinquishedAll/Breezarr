@@ -184,31 +184,67 @@ def pending(params):
 
 
 def import_files(params):
-    """Import or rename the files the person ticked in the Import folder."""
+    """Import or rename the files the person ticked in the Import folder.
+
+    Returns what was imported, what was skipped and why, and the detailed log lines.
+    """
     home = library.find_home(params.get("home"))
     library.create_folders(home)
     log = library.downloads_log(home / "Import")
     # Only names that really are in Import are accepted, never paths from the page.
     present = {f.name for f in library.track_files(home / "Import")}
-    messages, rows = [], []
+    messages, rows, imported, skipped = [], [], [], []
     for item in params.get("items", []):
         name = item.get("name")
         if name not in present:
             continue
         movie = log.get(name) or movies.get(str(item.get("id"))) or {}
         try:
-            saved = library.import_file(home, name, movie, params.get("rename"), params.get("replace"), params.get("lite"))
+            saved, note = library.import_file(home, name, movie, params.get("rename"), params.get("replace"), params.get("lite"))
         except (ValueError, OSError, zipfile.BadZipFile) as e:
+            skipped.append({"name": name, "reason": str(e)})
             messages.append(f"SKIPPED: {name}: {e}")
             continue
         present.discard(name)
         log.pop(name, None)
-        messages.append(f"Imported: {name} -> {saved}")
+        imported.append({"name": name, "saved": saved, "note": note})
+        messages.append(f"Imported: {name} -> {saved}" + (f" ({note})" if note else ""))
         if movie.get("title"):
             rows.append(library.index_row(movie, saved, name))
     library.downloads_log(home / "Import", log)
     warning = library.sync_index(home, rows)
-    return {"messages": messages + ([warning] if warning else [])}
+    return {"messages": messages + ([warning] if warning else []), "imported": imported, "skipped": skipped}
+
+
+def open_import(params):
+    """Show the Import folder in the system file browser (Explorer on Windows)."""
+    home = library.find_home(params.get("home"))
+    library.create_folders(home)
+    folder = str(home / "Import")
+    try:
+        if sys.platform == "win32":
+            os.startfile(folder)
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", folder])
+    except (OSError, AttributeError) as e:
+        raise ValueError(f"Could not open the folder: {e}. It is {folder}")
+    return {}
+
+
+def empty_import(params):
+    """Delete the wind track files waiting in Import (and the note of where they came from).
+    The page asks for confirmation first. Anything else in the folder is left alone."""
+    home = library.find_home(params.get("home"))
+    folder = home / "Import"
+    removed = 0
+    for f in library.track_files(folder):
+        try:
+            f.unlink()
+            removed += 1
+        except OSError:
+            pass
+    library.downloads_log(folder, {})
+    return {"removed": removed}
 
 
 def upgrades_check(params):
@@ -239,9 +275,31 @@ def upgrades_rename(params):
     return {"messages": upgrades.apply(home, chosen)}
 
 
+def upgrades_remove(params):
+    """Delete the ticked tracks from windtracks. Names come from our last check, never from the page.
+    The page asks for confirmation first."""
+    home = library.find_home(params.get("home"))
+    folder = home / "windtracks"
+    messages = []
+    for ident in params.get("ids", []):
+        item = renames.pop(str(ident), None)
+        if not item:
+            continue
+        try:
+            (folder / item["file"]).unlink()
+            messages.append(f"Removed: {item['file']}")
+        except OSError as e:
+            messages.append(f"SKIPPED: {item['file']}: {e}")
+    if not messages:
+        raise ValueError("Nothing to remove. Check for upgraded files again.")
+    warning = library.sync_index(home)
+    return {"messages": messages + ([warning] if warning else [])}
+
+
 ACTIONS = {"/settings": settings, "/forget": forget, "/search": search, "/setup": setup, "/browse": browse,
            "/download": download, "/collect": collect, "/pending": pending, "/import": import_files,
-           "/upgrades": upgrades_check, "/rename": upgrades_rename}
+           "/upgrades": upgrades_check, "/rename": upgrades_rename, "/remove": upgrades_remove,
+           "/openimport": open_import, "/emptyimport": empty_import}
 
 
 # ---- web server ---------------------------------------------------------------

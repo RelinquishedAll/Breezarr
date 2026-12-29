@@ -359,12 +359,14 @@ async function showFiles() {
   const info = await api("/pending");
   $("files").textContent = "";
   picks = [];
+  $("selBar").hidden = !info.files.length;
+  $("selAll").checked = true;
   if (!info.files.length) return el("p", "No .txt or .zip files in Import.", $("files"));
   const table = el("table", "", $("files"));
   for (const file of info.files) {
     const tr = el("tr", "", table);
     const pick = { name: file.name, on: true };
-    tick(file.name, true, el("td", "", tr), v => pick.on = v);
+    pick.box = tick(file.name, true, el("td", "", tr), v => { pick.on = v; $("selAll").checked = picks.every(p => p.on); });
     const cell = el("td", file.movie, tr);
     if (!file.movie) {
       const select = el("select", "", cell);
@@ -378,19 +380,67 @@ async function showFiles() {
   }
 }
 
-function runImport(rename) {
-  return busy(async () => {
-    const items = picks.filter(p => p.on);
-    if (!items.length) return log("importLog", ["No files selected. Click Show files in Import."]);
-    const reply = await api("/import", { items, rename, replace: $("replace").checked, lite: $("lite").checked });
-    await showFiles();
-    log("importLog", reply.messages);
-  }, "importLog");
+// What the last import did, shown briefly: the files that went in, and those left behind with the reason.
+function showImportResult(reply) {
+  const box = $("importResult");
+  box.textContent = "";
+  if (reply.imported.length) {
+    el("h3", "Imported", box);
+    const list = el("ul", "", box);
+    for (const item of reply.imported) el("li", item.saved + (item.note ? " (" + item.note + ")" : ""), list);
+  }
+  if (reply.skipped.length) {
+    el("h3", "Skipped", box);
+    const table = el("table", "", box);
+    table.className = "skipped";
+    for (const item of reply.skipped) {
+      const tr = el("tr", "", table);
+      el("td", item.name, tr);
+      el("td", item.reason, tr);
+    }
+  }
+  log("importLog", reply.messages);
+  $("logBar").hidden = !reply.messages.length;
 }
 
-$("refresh").onclick = () => busy(async () => { log("importLog", []); await showFiles(); }, "importLog");
-$("imp").onclick = () => runImport(false);
-$("impRen").onclick = () => runImport(true);
+function selectedFiles() { return picks.filter(p => p.on); }
+
+$("selAll").onchange = () => {
+  picks.forEach(p => { p.on = p.box.checked = $("selAll").checked; });
+};
+
+$("process").onclick = () => busy(async () => {
+  const items = selectedFiles();
+  if (!items.length) { $("importMsg").textContent = "No files selected. Click Refresh to list the files in Import."; return; }
+  const rename = $("rename").checked, replace = $("replace").checked, lite = $("lite").checked;
+  const question = "This will " + (rename ? "rename and " : "") + "import " + items.length + " windtrack" +
+    (items.length === 1 ? "" : "s") + " to your windtracks folder" +
+    (replace ? ", overwriting existing tracks" : "") + (lite ? ", dropping audio fingerprints" : "") + ".";
+  if (!confirm(question + "\n\nContinue?")) return;
+  $("importMsg").textContent = "";
+  const reply = await api("/import", { items, rename, replace, lite });
+  await showFiles();
+  showImportResult(reply);
+}, "importMsg");
+
+$("refresh").onclick = () => busy(async () => {
+  $("importMsg").textContent = "";
+  await showFiles();
+}, "importMsg");
+
+$("openImport").onclick = () => busy(() => api("/openimport"), "importMsg");
+
+$("emptyImport").onclick = () => busy(async () => {
+  const info = await api("/pending");
+  if (!info.files.length) { $("importMsg").textContent = "The Import folder has no wind track files."; return; }
+  if (!confirm("Delete " + info.files.length + " file" + (info.files.length === 1 ? "" : "s") +
+               " from the Import folder? This cannot be undone.")) return;
+  const reply = await api("/emptyimport");
+  $("importMsg").textContent = "Deleted " + reply.removed + " file" + (reply.removed === 1 ? "" : "s") + ".";
+  await showFiles();
+}, "importMsg");
+
+$("showLog").onclick = () => { $("importLog").hidden = !$("importLog").hidden; };
 
 // ---- upgraded files ----------------------------------------------------------
 
@@ -474,6 +524,15 @@ $("upRename").onclick = () => busy(async () => {
   const ids = upgraded.filter(u => u.on && !u.clash).map(u => u.id);
   if (!ids.length) return log("upgradeLog", ["Nothing selected."]);
   const reply = await api("/rename", { ids });
+  await checkUpgrades(reply.messages);
+}, "upgradeLog");
+
+$("upRemove").onclick = () => busy(async () => {
+  const chosen = upgraded.filter(u => u.on && !u.clash);
+  if (!chosen.length) return log("upgradeLog", ["Nothing selected."]);
+  if (!confirm("Delete " + chosen.length + " track" + (chosen.length === 1 ? "" : "s") +
+               " from your windtracks folder? This cannot be undone.")) return;
+  const reply = await api("/remove", { ids: chosen.map(u => u.id) });
   await checkUpgrades(reply.messages);
 }, "upgradeLog");
 

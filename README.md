@@ -46,7 +46,11 @@ A page opens at http://127.0.0.1:8765. Add `--no-browser` to only start the serv
 3. Tick the movies you want and use **Download Selected** or **Download All** (also at the bottom of the Found and Close lists). A **Downloads** list appears: blue while Breezarr tries, green when it worked, orange when it failed. AVS currently refuses automated downloads, so expect to use the manual buttons.
    - **Prefer Fingerprint** makes the automatic download fetch the app's file instead, which is the only one that can include fingerprints. It is only needed for audio sync and makes files much bigger.
    - For failures, use the manual download buttons, then click **Collect manual downloads** and select the files (the dialog opens in your Downloads folder). They are moved into `Import`.
-4. Under **Import & Renaming**, check the movie for each file, then **Import & Rename**.
+4. Under **Import & Renaming**, click **Refresh** to list the files in `Import` (or **Open Folder** to drop files in by hand, **Empty Folder** to clear it). Check the movie for each file, choose the options, then **Process and Import**. You are asked to confirm first.
+   - **Rename tracks to match movie filenames** is what lets HTFanControl find the track. Leave it on unless you want to keep the file names.
+   - **Replace tracks that already exist** overwrites a track that is already in `windtracks`. Without it, an existing track is left alone, except that a full zip (with fingerprints) replaces a plain `.txt` for the same movie.
+   - **Lite import** keeps only the wind track from zips. If a `.txt` already exists for the movie, a lite zip is skipped.
+   - The result lists what was **Imported** and what was **Skipped**, with the reason. **Logs** shows the full detail.
 
 On close (orange) matches the words in red are what differs from your movie, such as a wrong year or an edition.
 
@@ -65,8 +69,10 @@ UHD) the filename changes and the track stops matching. Click **Check for upgrad
 to compare your `windtracks` folder with Radarr's current filenames and rename what is out of date.
 
 - Tracks tied to a movie by its Radarr ID (imported by Breezarr, or named exactly like the movie file when last checked) are ticked for you.
-- Tracks you added by hand are matched by title and year only. These are **not** ticked: a new release can have a different cut or runtime, so check it is still the right track.
+- A track you renamed by hand still keeps its link if the name contains Radarr's `{imdb-…}` or `{tmdb-…}` tag.
+- Other tracks you added by hand are matched by title and year only. These are **not** ticked: a new release can have a different cut or runtime, so check it is still the right track.
 - A track is never renamed over another file.
+- **Remove selected** deletes the ticked tracks from `windtracks` (after a confirmation), for example outdated ones you no longer need.
 - Tracks that are one part of a movie cut in two (for example *The Lord of the Rings* parts 1 and 2) are listed as "left alone" and never renamed. HTFanControl loads one track per movie file, so a part cannot stand in for a single-file movie. Use a whole-movie track for those films.
 
 The same check runs without the page, for example from Windows Task Scheduler:

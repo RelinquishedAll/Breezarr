@@ -58,3 +58,7 @@ tr.dl-cancel { background: #ddd; }
 @keyframes stripes { to { background-position: 19.8px 0; } }
 @media (prefers-reduced-motion: reduce) { .bar > div { animation: none; width: 50%; } }
 table.results tr.groupend td { text-align: left; }
+#importResult h3 { margin: 12px 0 4px; font-size: 1rem; }
+#importResult ul { margin: 0; padding-left: 20px; }
+table.skipped td { padding: 3px 14px 3px 0; vertical-align: top; }
+table.skipped td:last-child { color: #8a4a00; }

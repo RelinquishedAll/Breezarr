@@ -1,6 +1,8 @@
 import os
 import sys
+import io
 import tempfile
+import zipfile
 import unittest
 from pathlib import Path
 
@@ -71,8 +73,60 @@ class Library(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     library.import_file(self.home, "a.txt", {"video": "Film"}, True, False)
             else:
-                self.assertEqual(library.import_file(self.home, "a.txt", {"video": "Film"}, True, False), "Film.txt")
+                self.assertEqual(library.import_file(self.home, "a.txt", {"video": "Film"}, True, False), ("Film.txt", ""))
         self.assertTrue((self.home / "Import" / "a.txt").exists())
+
+
+class ImportRules(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        library.create_folders(self.home)
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as z:
+            z.writestr("commands.txt", TRACK)
+            z.writestr("full.fingerprints", b"x" * 100)
+        self.zipped = buffer.getvalue()
+
+    def put(self, folder, name, data):
+        (self.home / folder / name).write_bytes(data)
+
+    def present(self):
+        return sorted(f.name for f in (self.home / "windtracks").iterdir())
+
+    def run_import(self, name, replace=False, lite=False):
+        return library.import_file(self.home, name, {"video": "Film"}, True, replace, lite)
+
+    def test_a_zip_takes_the_place_of_a_txt(self):
+        self.put("windtracks", "Film.txt", TRACK)
+        self.put("Import", "x.zip", self.zipped)
+        saved, note = self.run_import("x.zip")
+        self.assertEqual((saved, self.present()), ("Film.zip", ["Film.zip"]))
+        self.assertIn("Film.txt", note)
+
+    def test_lite_zip_is_skipped_when_the_txt_exists(self):
+        self.put("windtracks", "Film.txt", b"keep me " + TRACK)
+        self.put("Import", "x.zip", self.zipped)
+        with self.assertRaisesRegex(ValueError, "Lite import would add nothing"):
+            self.run_import("x.zip", lite=True)
+        self.assertEqual((self.home / "windtracks" / "Film.txt").read_bytes()[:7], b"keep me")
+        self.assertTrue((self.home / "Import" / "x.zip").exists())
+        self.assertEqual(self.run_import("x.zip", lite=True, replace=True)[0], "Film.txt")   # Replace still overrides
+
+    def test_a_txt_never_replaces_a_zip_unless_asked(self):
+        self.put("windtracks", "Film.zip", self.zipped)
+        self.put("Import", "y.txt", TRACK)
+        with self.assertRaisesRegex(ValueError, "has fingerprints"):
+            self.run_import("y.txt")
+        self.assertEqual(self.present(), ["Film.zip"])
+        self.assertEqual(self.run_import("y.txt", replace=True)[0], "Film.txt")
+        self.assertEqual(self.present(), ["Film.txt"])
+
+    def test_zip_over_zip_needs_replace(self):
+        self.put("windtracks", "Film.zip", self.zipped)
+        self.put("Import", "x.zip", self.zipped)
+        with self.assertRaises(ValueError):
+            self.run_import("x.zip")
+        self.assertEqual(self.run_import("x.zip", replace=True)[0], "Film.zip")
 
 
 def library_movie(ident, title, year, file):
@@ -223,6 +277,41 @@ class AppFilesAndCollecting(unittest.TestCase):
         self.assertEqual(text("Gladiator II (2024)", "Gladiator 2 2024"), [])           # II is 2
         self.assertEqual(text("Amélie (2001)", "Amelie 2001"), [])
         self.assertEqual(text("Alien Extended Edition (1979)", "Alien 1979 Alien (1979) Bluray-1080p"), ["Extended"])
+
+
+class HandRenamedTracks(unittest.TestCase):
+    """A track renamed by hand must still be followed when its movie is upgraded."""
+
+    def test_title_with_a_number_is_not_read_as_a_year(self):
+        name = "Blade Runner 2049 (2017) {imdb-tt1856101} [Bluray-720p][PQ][x265]-GRP"
+        self.assertEqual(library.title_from_filename(name), ("Blade Runner 2049", "2017"))
+        self.assertEqual(library.title_from_filename("Blade.Runner.2049.2017.1080p"), ("Blade Runner 2049", "2017"))
+        self.assertEqual(library.title_from_filename("Heat 1995 1080p"), ("Heat", "1995"))
+        self.assertEqual(library.title_from_filename("2012"), ("2012", ""))
+
+    def test_renamed_track_is_found_through_its_id_tag(self):
+        home = Path(tempfile.mkdtemp())
+        library.create_folders(home)
+        radarr_name = "Blade Runner 2049 (2017) {imdb-tt1856101} [Bluray-2160p][PQ][TrueHD Atmos 7.1][x265]-GRP"
+        movie = {"id": 7, "title": "Blade Runner 2049", "year": 2017, "imdbId": "tt1856101", "tmdbId": 335984,
+                 "hasFile": True, "movieFile": {"relativePath": radarr_name + ".mkv"}}
+        old_name = radarr_name.replace("2160p", "720p").replace("TrueHD Atmos 7.1", "wablief")
+        (home / "windtracks" / (old_name + ".txt")).write_text("00:00:01.000,LOW\n")
+        self.assertEqual(library.sync_index(home), "")          # as when the index first sees a hand-renamed file
+        found = upgrades.find(home, [movie])
+        self.assertEqual([(f["file"], f["new"], f["guess"]) for f in found],
+                         [(old_name + ".txt", radarr_name + ".txt", False)])
+        self.assertEqual(library.sync_index(home, library_movies=[movie]), "")
+        self.assertEqual(library.read_index(home / "windtracks")[0]["radarr_id"], "7")
+
+    def test_two_movies_never_share_a_guess(self):
+        home = Path(tempfile.mkdtemp())
+        library.create_folders(home)
+        movies = [{"id": i, "title": "Blade Runner 2049", "year": 2017, "hasFile": True,
+                   "movieFile": {"relativePath": f"Blade Runner 2049 (2017) v{i}.mkv"}} for i in (1, 2)]
+        (home / "windtracks" / "Blade Runner 2049 (2017) old.txt").write_text("x")
+        library.sync_index(home)
+        self.assertEqual(upgrades.find(home, movies), [])        # ambiguous: left alone
 
 
 class Security(unittest.TestCase):

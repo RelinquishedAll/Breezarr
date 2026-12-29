@@ -52,18 +52,26 @@
 </div>
 
 <h2>Import &amp; Renaming</h2>
-<p><button id="refresh">Show files in Import</button>
-  <button class="info" data-tip="Show the unprocessed downloads in the Import folder. Review and double-check the matches.">i</button></p>
+<p><button id="refresh">Refresh</button>
+  <button class="info" data-tip="Show the unprocessed downloads in the Import folder. Review and double-check the matches.">i</button>
+  <button id="openImport">Open Folder</button>
+  <button class="info" data-tip="Open the Import folder in your file explorer, for example to drop files in by hand.">i</button>
+  <button id="emptyImport">Empty Folder</button>
+  <button class="info" data-tip="Delete all wind track files from the Import folder. You are asked to confirm first.">i</button></p>
+<p id="selBar" hidden><label><input type="checkbox" id="selAll" checked> Select all</label></p>
 <div id="files"></div>
+<div><label><input type="checkbox" id="rename" checked> Rename tracks to match movie filenames</label>
+  <button class="info" data-tip="Rename wind tracks to match your movie filenames, then move them into the HTFanControl library. HTFanControl needs matching names to play the wind effects.">i</button></div>
 <div><label><input type="checkbox" id="replace"> Replace tracks that already exist in windtracks</label>
   <button class="info" data-tip="Overwrite the old copy with the new one if a track for that title already exists.">i</button></div>
 <div><label><input type="checkbox" id="lite"> Lite import (drop audio fingerprints)</label>
   <button class="info" data-tip="Keep only the wind track from zip files and leave out the audio fingerprints. Much smaller. Do not use this if you sync with a microphone (audio sync).">i</button></div>
-<p><button id="imp">Import</button>
-  <button class="info" data-tip="Move new wind tracks into the HTFanControl library, keeping their filenames.">i</button>
-  <button id="impRen">Import &amp; Rename</button>
-  <button class="info" data-tip="Rename wind tracks to match your movie filenames, then move them into the HTFanControl library. HTFanControl needs matching names to play the wind effects.">i</button></p>
-<pre id="importLog"></pre>
+<p><button id="process">Process and Import</button>
+  <button class="info" data-tip="Import the selected files into the HTFanControl library, after processing them with the options above (rename, replace, lite). You are asked to confirm first.">i</button></p>
+<p id="importMsg"></p>
+<div id="importResult"></div>
+<p id="logBar" hidden><button id="showLog">Logs</button></p>
+<pre id="importLog" hidden></pre>
 
 <h2>Upgraded files</h2>
 <p><button id="upCheck">Check for upgraded files</button>
@@ -71,7 +79,9 @@
 <p id="upBar" hidden><button id="upAll">Select all</button> <span id="upCount"></span></p>
 <div id="upgrades"></div>
 <p id="upActions" hidden><button id="upRename">Rename selected</button>
-  <button class="info" data-tip="Rename the ticked tracks to the movie's new filename. A new release can have a different cut or runtime, so check it is still the right track. Tracks matched only by title and year are not ticked for you.">i</button></p>
+  <button class="info" data-tip="Rename the ticked tracks to the movie's new filename. A new release can have a different cut or runtime, so check it is still the right track. Tracks matched only by title and year are not ticked for you.">i</button>
+  <button id="upRemove">Remove selected</button>
+  <button class="info" data-tip="Delete the ticked tracks from your windtracks folder, for example tracks you no longer need. You are asked to confirm first.">i</button></p>
 <pre id="upgradeLog"></pre>
 
 <div id="tip" role="tooltip" hidden></div>

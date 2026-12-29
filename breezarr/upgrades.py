@@ -31,12 +31,16 @@ def split_parts(home):
 def find(home, library_movies):
     """List the tracks whose name no longer matches their movie's current file.
 
-    A track is tied to its movie by radarr_id (exact), or, when that is missing,
-    by title and year (a guess, flagged so the person confirms it).
+    A track is tied to its movie by radarr_id (exact), then by the {imdb-}/{tmdb-} tag in
+    its name (exact), and last by title and year (a guess, flagged so the person confirms it).
     """
     folder = home / "windtracks"
     present = {f.name for f in library.track_files(folder)}
     by_id = {str(m["id"]): m for m in library_movies if m.get("id") is not None}
+    by_tag = {}
+    for m in library_movies:
+        for tag in library.movie_ids(m):
+            by_tag.setdefault(tag, []).append(m)
     by_title = {}
     for m in library_movies:
         by_title.setdefault((normalise(m["title"]), str(m.get("year"))), []).append(m)
@@ -46,6 +50,9 @@ def find(home, library_movies):
         if row["file"] not in present or _is_part(row):
             continue
         movie, guess = by_id.get(row["radarr_id"]), False
+        if not movie:  # a hand-renamed track still carries the {imdb-...} / {tmdb-...} tag of its movie
+            tagged = {m["id"]: m for t in library.id_tags(Path(row["file"]).stem) for m in by_tag.get(t, [])}
+            movie = next(iter(tagged.values())) if len(tagged) == 1 else None
         if not movie:
             candidates = by_title.get((normalise(row["title"]), row["year"]), [])
             movie, guess = (candidates[0], True) if len(candidates) == 1 else (None, False)
