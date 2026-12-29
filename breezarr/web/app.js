@@ -461,9 +461,10 @@ $("process").onclick = () => busy(async () => {
   const items = selectedFiles();
   if (!items.length) { $("importMsg").textContent = "No files selected. Click Refresh to list the files in Import."; return; }
   const rename = $("rename").checked, replace = $("replace").checked, lite = $("lite").checked;
+  const anyZip = items.some(p => /\.zip$/i.test(p.name));   // Lite only changes zip files
   const question = "This will " + (rename ? "rename and " : "") + "import " + items.length + " windtrack" +
     (items.length === 1 ? "" : "s") + " to your windtracks folder" +
-    (replace ? ", overwriting existing tracks" : "") + (lite ? ", dropping audio fingerprints" : "") + ".";
+    (replace ? ", overwriting existing tracks" : "") + (lite && anyZip ? ", dropping audio fingerprints" : "") + ".";
   if (!confirm(question + "\n\nContinue?")) return;
   $("importMsg").textContent = "";
   const reply = await api("/import", { items, rename, replace, lite });
