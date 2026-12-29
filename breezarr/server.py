@@ -25,6 +25,7 @@ PAGES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascrip
 
 movies = {}               # results of the last search, by id
 renames = {}              # results of the last upgrade check, by id
+orphans = {}              # tracks with no movie, from the last upgrade check, by id
 lock = threading.Lock()   # one action at a time, so files are never written twice at once
 
 
@@ -327,8 +328,11 @@ def upgrades_check(params):
     for number, item in enumerate(found):
         renames[str(number)] = item
         items.append(dict(item, id=str(number)))
+    orphans.clear()
+    for number, name in enumerate(upgrades.without_movie(home, library_movies, found)):
+        orphans[str(number)] = name
     return {"items": items, "parts": upgrades.split_parts(home), "warning": warning,
-            "unmatched": upgrades.without_movie(home, library_movies, found),
+            "orphans": [{"id": number, "name": name} for number, name in orphans.items()],
             "checked": len(library.track_files(home / "windtracks"))}
 
 
@@ -343,6 +347,26 @@ def upgrades_rename(params):
     if not chosen:
         raise ValueError("Nothing to rename. Check for upgraded files again.")
     return {"messages": upgrades.apply(home, chosen)}
+
+
+def orphans_remove(params):
+    """Delete orphaned tracks: tracks that belong to no movie in the library. The page asks for confirmation first.
+    Names come from our last check, never from the page."""
+    folder = library.find_home(params.get("home")) / "windtracks"
+    messages = []
+    for ident in params.get("ids", []):
+        name = orphans.pop(str(ident), None)
+        if not name or Path(name).name != name or not (folder / name).is_file():
+            continue
+        try:
+            (folder / name).unlink()
+            messages.append(f"Deleted: {name}")
+        except OSError as e:
+            messages.append(f"SKIPPED: {name}: {e}")
+    if not messages:
+        raise ValueError("Nothing to delete. Check for upgraded files again.")
+    warning = library.sync_index(folder.parent)
+    return {"messages": messages + ([warning] if warning else [])}
 
 
 def upgrades_remove(params):
@@ -372,7 +396,7 @@ def upgrades_remove(params):
 
 ACTIONS = {"/settings": settings, "/forget": forget, "/search": search, "/test": test_connection, "/kodi_tags": kodi_tags, "/setup": setup, "/browse": browse,
            "/download": download, "/collect": collect, "/pending": pending, "/import": import_files,
-           "/upgrades": upgrades_check, "/rename": upgrades_rename, "/remove": upgrades_remove,
+           "/upgrades": upgrades_check, "/rename": upgrades_rename, "/remove": upgrades_remove, "/removeorphans": orphans_remove,
            "/openimport": open_import, "/emptyimport": empty_import}
 
 

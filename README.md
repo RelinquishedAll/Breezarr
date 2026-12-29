@@ -99,7 +99,7 @@ to compare your `windtracks` folder with Radarr's current filenames and rename w
 - A track you renamed by hand still keeps its link if the name contains Radarr's `{imdb-…}` or `{tmdb-…}` tag.
 - Other tracks you added by hand are matched by title and year only. These are **not** ticked: a new release can have a different cut or runtime, so check it is still the right track.
 - A track is never renamed over another file.
-- Tracks that belong to no movie in your library (a movie you no longer have, or an older release) are listed by name, so "82 tracks" in your folder can be "79 match" plus 3 listed ones. They are never touched.
+- Tracks that belong to no movie in your library (a movie you no longer have, an older release, or a location that cannot be reached) are listed under **Orphaned files**, ticked by default. **Delete Selected** removes them from `windtracks` after a confirmation. Untick any you want to keep. Nothing is deleted without that confirmation.
 - When the renamed track already exists (say you imported the new release's track yourself), the old one is a leftover. Tick it and use **Remove selected** to delete it (after a confirmation). Only such leftovers can be removed this way.
 - Tracks that are one part of a movie cut in two (for example *The Lord of the Rings* parts 1 and 2) are listed as "left alone" and never renamed. HTFanControl loads one track per movie file, so a part cannot stand in for a single-file movie. Use a whole-movie track for those films.
 

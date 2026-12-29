@@ -71,3 +71,5 @@ table.close td.title { min-width: 340px; }
 #connMsg.good { color: #1a7a1a; font-weight: 600; }
 #connMsg.bad { color: #b00020; font-weight: 600; }
 #source { margin-bottom: 10px; }
+#orphans h3 { margin: 12px 0 4px; font-size: 1rem; }
+table.orphans td { padding: 2px 8px 2px 0; }

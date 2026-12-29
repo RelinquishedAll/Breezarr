@@ -621,18 +621,48 @@ async function checkUpgrades(messages = []) {
   updateUpgradeCount();
   const summary = upgraded.length
     ? upgraded.length + " track(s) no longer match their movie file."
-    : reply.unmatched.length || reply.parts.length
-      ? (reply.checked - reply.unmatched.length - reply.parts.length) + " of " + reply.checked + " tracks match their movie files."
+    : reply.orphans.length || reply.parts.length
+      ? (reply.checked - reply.orphans.length - reply.parts.length) + " of " + reply.checked + " tracks match their movie files."
       : "All " + reply.checked + " tracks match their movie files.";
-  const unmatched = reply.unmatched.length
-    ? ["", reply.unmatched.length + " track" + (reply.unmatched.length === 1 ? " has" : "s have") + " no movie in your library: " + reply.unmatched.join("; "),
-       "Maybe a movie you no longer have, or an older release that was replaced. Delete them from the windtracks folder if you do not need them."]
-    : [];
   const parts = reply.parts.length
     ? ["", "Left alone: " + reply.parts.join("; "),
        "These are parts of a movie that was split in two. HTFanControl plays one track per movie file, so a part cannot be renamed to a single movie file."]
     : [];
-  log("upgradeLog", [...messages, summary, ...(reply.warning ? [reply.warning] : []), ...unmatched, ...parts]);
+  log("upgradeLog", [...messages, summary, ...(reply.warning ? [reply.warning] : []), ...parts]);
+  drawOrphans(reply.orphans);
+}
+
+// Tracks in windtracks that belong to no movie in the library: listed one per row, ticked by default.
+let orphaned = [];
+
+function drawOrphans(list) {
+  const box = $("orphans");
+  box.textContent = "";
+  orphaned = list.map(o => ({ ...o, on: true }));
+  box.hidden = !orphaned.length;
+  if (!orphaned.length) return;
+  const n = orphaned.length;
+  el("p", n + (n === 1 ? " track has" : " tracks have") + " no movie in your library, or " + (n === 1 ? "its" : "their") + " location can't be reached.", box);
+  el("h3", "Orphaned files", box);
+  const everything = tick("Select all", true, el("p", "", box), v => { orphaned.forEach(o => { o.on = o.box.checked = v; }); });
+  const table = el("table", "", box);
+  table.className = "orphans";
+  for (const o of orphaned) {
+    const tr = el("tr", "", table);
+    o.box = tick(o.name, true, el("td", "", tr), v => {
+      o.on = v;
+      everything.checked = orphaned.every(x => x.on);
+    });
+  }
+  const remove = el("button", "Delete Selected", el("p", "", box));
+  remove.onclick = () => busy(async () => {
+    const chosen = orphaned.filter(o => o.on);
+    if (!chosen.length) return log("upgradeLog", ["Nothing selected."]);
+    if (!confirm("Delete " + chosen.length + " orphaned track" + (chosen.length === 1 ? "" : "s") +
+                 " from your windtracks folder? This cannot be undone.")) return;
+    const reply = await api("/removeorphans", { ids: chosen.map(o => o.id) });
+    await checkUpgrades(reply.messages);
+  }, "upgradeLog");
 }
 
 $("upAll").onclick = () => {

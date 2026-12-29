@@ -592,6 +592,25 @@ class KodiTags(unittest.TestCase):
                 server.kodi_tags(dict(self.params, tag=bad))
 
 
+class RemoveOrphans(unittest.TestCase):
+    def test_only_listed_tracks_in_windtracks_are_deleted(self):
+        home = Path(tempfile.mkdtemp())
+        (home / "HTFanControl.exe").write_bytes(b"")
+        library.create_folders(home)
+        for name in ("Old (1990).txt", "Gone (1991).zip", "Keep (1992).txt"):
+            (home / "windtracks" / name).write_bytes(TRACK)
+        (home / "secret.txt").write_text("not a track")
+        server.orphans.clear()
+        server.orphans.update({"0": "Old (1990).txt", "1": "Gone (1991).zip", "2": "../secret.txt"})
+        reply = server.orphans_remove({"home": str(home), "ids": ["0", "2", "9"]})     # 1 not ticked, 2 is a path, 9 unknown
+        self.assertEqual(reply["messages"], ["Deleted: Old (1990).txt"])
+        self.assertEqual(sorted(f.name for f in (home / "windtracks").iterdir() if f.suffix in (".txt", ".zip")),
+                         ["Gone (1991).zip", "Keep (1992).txt"])
+        self.assertTrue((home / "secret.txt").exists())
+        with self.assertRaisesRegex(ValueError, "Nothing to delete"):
+            server.orphans_remove({"home": str(home), "ids": ["0"]})
+
+
 class Security(unittest.TestCase):
     def test_key_is_tied_to_its_address(self):
         config.save("http://radarr:7878", "", "secret")
