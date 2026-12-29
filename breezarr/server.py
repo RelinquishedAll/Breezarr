@@ -65,6 +65,42 @@ def test_connection(params):
     return {"ok": True}
 
 
+def kodi_tags(params):
+    """Tag the Kodi movies that have a wind track, so Kodi can group them (say, in a smart playlist).
+
+    Without "apply" this only counts what would change. With it, the tag is added to movies that have a
+    track in windtracks and removed from movies that no longer do. Other tags are left as they are."""
+    source, url, user, key = connection_details(params)
+    if source != "kodi":
+        raise ValueError("Tagging needs Kodi as the library source.")
+    tag = (params.get("tag") or "").strip()
+    if not tag or len(tag) > 64 or any(ord(c) < 32 for c in tag):
+        raise ValueError("Enter a tag name (up to 64 characters).")
+    home = library.find_home(params.get("home"))
+    names = [f.stem for f in library.track_files(home / "windtracks")]
+
+    def current_plan():
+        entries = kodi.read_entries(url, user, key, ["title", "year", "file", "tag"])
+        entries, _ = kodi.drop_missing_files(entries)   # an entry for a file that is gone must not be tagged
+        return kodi.plan_tags(entries, names, tag)
+
+    plan = current_plan()
+    summary = {"add": len(plan["add"]), "remove": len(plan["remove"]), "unchanged": plan["unchanged"],
+               "examples": [t for _, t, _ in (plan["add"] + plan["remove"])[:5]]}
+    if not params.get("apply"):
+        return summary
+    failed = []
+    for movieid, title, tags in plan["add"] + plan["remove"]:
+        try:
+            kodi.set_tags(url, user, key, movieid, tags)
+        except ValueError as e:
+            failed.append(f"{title}: {e}")
+            if len(failed) >= 3:      # something is wrong (permissions?): do not keep hammering Kodi
+                break
+    again = current_plan()
+    return dict(summary, failed=failed, remaining=len(again["add"]) + len(again["remove"]))
+
+
 def read_library(params):
     """Read the movie library from Radarr or Kodi, with the address and key the page sent (or the saved key).
     Returns (address, movies, folder text, notes about anything left out)."""
@@ -332,7 +368,7 @@ def upgrades_remove(params):
     return {"messages": messages + ([warning] if warning else [])}
 
 
-ACTIONS = {"/settings": settings, "/forget": forget, "/search": search, "/test": test_connection, "/setup": setup, "/browse": browse,
+ACTIONS = {"/settings": settings, "/forget": forget, "/search": search, "/test": test_connection, "/kodi_tags": kodi_tags, "/setup": setup, "/browse": browse,
            "/download": download, "/collect": collect, "/pending": pending, "/import": import_files,
            "/upgrades": upgrades_check, "/rename": upgrades_rename, "/remove": upgrades_remove,
            "/openimport": open_import, "/emptyimport": empty_import}

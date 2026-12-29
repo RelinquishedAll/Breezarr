@@ -141,6 +141,10 @@ web server username and password.
 - Several files of the same movie (two releases on disk) are listed separately, with the file name under the title.
 - Movies Kodi stores as stacked files, through add-ons, or as disc folders have no single file name and are left out. The page says how many.
 - The password goes to Kodi unencrypted (Kodi's web server uses plain http), so only use it on your home network.
+- **Tag movies in Kodi** (shown when Kodi is the source) gives every Kodi movie that has a wind track the tag **Wind track** (you can pick another name), and removes it from movies that no longer have one. In Kodi you can then filter by the tag, for example in a smart playlist (rule: Tag is Wind track), to get a collection of movies with wind effects.
+  - A movie counts as having a wind track when a file in `windtracks` has exactly the name HTFanControl will look for. A track that no longer matches a renamed movie file does not count; fix it with **Check for upgraded files**.
+  - This is the only thing Breezarr writes to Kodi. It adds or removes just that one tag and keeps the movie's other tags. It shows how many movies will change and asks first. Backing up Kodi's library before the first run is sensible.
+  - Kodi's documentation does not say whether tags survive an NFO refresh, so run it again if they go missing.
 - **Check for upgraded files** works with Kodi too, matching by the `{imdb-…}`/`{tmdb-…}` tag in file names or by the movie's IMDb or TMDB id that Kodi holds, and otherwise by title and year.
 
 ## Your API key

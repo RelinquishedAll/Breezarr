@@ -499,6 +499,86 @@ class KodiLibrary(unittest.TestCase):
         self.assertEqual([(f["new"], f["radarr_id"], f["guess"]) for f in found], [("Disc Movie (2010) 2160p.txt", "", True)])
 
 
+class KodiTags(unittest.TestCase):
+    """Tagging Kodi movies that have a wind track. The fake Kodi replaces the whole tag list, like the real one does."""
+
+    def setUp(self):
+        import json as _json
+        outer = self
+        outer.library = [
+            {"movieid": 1, "title": "Alien", "year": 1979, "file": "smb://nas/m/Alien (1979) 2160p.mkv", "tag": []},
+            {"movieid": 2, "title": "Heat", "year": 1995, "file": "smb://nas/m/Heat (1995) 1080p.mkv", "tag": ["Favourites", "Wind track"]},
+            {"movieid": 3, "title": "Jaws", "year": 1975, "file": "smb://nas/m/Jaws (1975).mkv", "tag": ["Classic"]},
+            {"movieid": 4, "title": "Fargo", "year": 1996, "file": "smb://nas/m/Fargo (1996).mkv", "tag": ["wind track"]},
+            {"movieid": 5, "title": "Stacked", "year": 2000, "file": "stack://a.avi , b.avi", "tag": []}]
+        outer.writes, outer.refuse = [], False
+
+        class Fake(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = _json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if body["method"] == "VideoLibrary.SetMovieDetails":
+                    if outer.refuse:
+                        reply = {"jsonrpc": "2.0", "id": 1, "error": {"code": -32100, "message": "Permission denied"}}
+                    else:
+                        outer.writes.append(body["params"])
+                        next(m for m in outer.library if m["movieid"] == body["params"]["movieid"])["tag"] = body["params"]["tag"]
+                        reply = {"jsonrpc": "2.0", "id": 1, "result": "OK"}
+                else:
+                    limits = body["params"]["limits"]
+                    reply = {"jsonrpc": "2.0", "id": 1, "result": {"movies": [dict(m) for m in outer.library[limits["start"]:limits["end"]]],
+                             "limits": {"total": len(outer.library)}}}
+                data = _json.dumps(reply).encode()
+                self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        self.httpd = http.server.HTTPServer(("127.0.0.1", 0), Fake)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.httpd.server_port}"
+        self.home = Path(tempfile.mkdtemp())
+        (self.home / "HTFanControl.exe").write_bytes(b"")
+        library.create_folders(self.home)
+        for name in ("Alien (1979) 2160p.txt", "Jaws (1975).zip", "Heat (1995) 720p.txt", "Stacked.txt"):   # Heat's track has the old name
+            (self.home / "windtracks" / name).write_bytes(TRACK)
+        self.params = {"source": "kodi", "url": self.url, "home": str(self.home), "tag": "Wind track"}
+
+    def tearDown(self):
+        self.httpd.shutdown()
+
+    def tags(self):
+        return {m["title"]: m["tag"] for m in self.library}
+
+    def test_preview_changes_nothing(self):
+        plan = server.kodi_tags(self.params)
+        self.assertEqual((plan["add"], plan["remove"], plan["unchanged"]), (2, 2, 0))
+        self.assertEqual(self.writes, [])
+
+    def test_apply_adds_and_removes_only_this_tag(self):
+        result = server.kodi_tags(dict(self.params, apply=True))
+        self.assertEqual((result["failed"], result["remaining"]), ([], 0))
+        self.assertEqual(self.tags(), {"Alien": ["Wind track"], "Heat": ["Favourites"], "Jaws": ["Classic", "Wind track"],
+                                       "Fargo": [], "Stacked": []})
+        self.assertEqual(len(self.writes), 4)
+        again = server.kodi_tags(self.params)                              # nothing left to do
+        self.assertEqual((again["add"], again["remove"], again["unchanged"]), (0, 0, 2))
+        self.assertEqual(len(self.writes), 4)
+
+    def test_it_stops_when_kodi_refuses(self):
+        self.refuse = True
+        result = server.kodi_tags(dict(self.params, apply=True))
+        self.assertEqual(len(result["failed"]), 3)
+        self.assertIn("Permission denied", result["failed"][0])
+        self.assertEqual(self.writes, [])
+
+    def test_only_with_kodi_and_a_sensible_tag_name(self):
+        with self.assertRaisesRegex(ValueError, "needs Kodi"):
+            server.kodi_tags(dict(self.params, source="radarr", key="k"))
+        for bad in ("", "  ", "x" * 65, "a\nb"):
+            with self.assertRaisesRegex(ValueError, "tag name"):
+                server.kodi_tags(dict(self.params, tag=bad))
+
+
 class Security(unittest.TestCase):
     def test_key_is_tied_to_its_address(self):
         config.save("http://radarr:7878", "", "secret")

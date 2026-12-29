@@ -115,6 +115,7 @@ function applySource() {
   $("keyLabel").textContent = text.secret;
   $("keyTip").dataset.tip = text.secretTip;
   $("userRow").hidden = !kodi;
+  $("kodiTags").hidden = !kodi;
   showAddress((kodi ? savedSettings.kodi_url : savedSettings.url) || "");
   $("user").value = kodi ? savedSettings.kodi_user || "" : "";
   $("key").value = "";
@@ -122,6 +123,25 @@ function applySource() {
 }
 $("source").onchange = () => { applySource(); $("connMsg").textContent = ""; };
 $("url").addEventListener("input", () => { $("connMsg").textContent = ""; });
+
+$("tagMovies").onclick = () => busy(async () => {
+  $("tagMsg").textContent = "";
+  const body = Object.assign(connection(), { tag: $("tagName").value });
+  const plan = await api("/kodi_tags", body);
+  if (!plan.add && !plan.remove) {
+    $("tagMsg").textContent = "Already up to date: " + plan.unchanged + " movie" + (plan.unchanged === 1 ? "" : "s") + " tagged.";
+    return;
+  }
+  const lines = ["Add the tag \"" + $("tagName").value.trim() + "\" to " + plan.add + " Kodi movie" + (plan.add === 1 ? "" : "s") +
+    " and remove it from " + plan.remove + "?", "Your other tags are not touched. This changes your Kodi library."];
+  if (plan.examples.length) lines.push("", "For example: " + plan.examples.join(", "));
+  if (!confirm(lines.join("\n"))) return;
+  const done = await api("/kodi_tags", Object.assign(body, { apply: true }));
+  $("tagMsg").textContent = done.failed.length
+    ? "Stopped: " + done.failed.join("; ")
+    : done.remaining ? "Done, but Kodi did not keep " + done.remaining + " of the changes. Check the tag in Kodi."
+    : "Done: tagged " + done.add + ", removed from " + done.remove + ".";
+}, "tagMsg");
 
 $("testConn").onclick = () => busy(async () => {
   const note = $("connMsg");

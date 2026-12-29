@@ -1,4 +1,4 @@
-"""Read the movie library from Kodi over its JSON-RPC interface (HTTP). This program only ever reads.
+"""Read the movie library from Kodi over its JSON-RPC interface (HTTP). The one thing written back is a tag (see plan_tags).
 
 Kodi has to have "Allow remote control via HTTP" switched on, the same setting HTFanControl needs to
 follow Kodi playback. Nothing is read from Kodi's database files: Kodi maintains those itself, and
@@ -140,22 +140,27 @@ def drop_missing_files(entries):
     return [e for e in entries if id(e) not in gone], len(gone)
 
 
-def movies_with_files(url, user="", password=""):
-    """All movies in the Kodi library that are one playable file. Returns (movies, notes).
-
-    `notes` says what was left out and why, for the person to read."""
+def read_entries(url, user, password, properties):
+    """Every movie in the Kodi library, with the given properties, read in pages."""
     entries, start = [], 0
     for _ in range(MAX_PAGES):
         part = call(url, user, password, "VideoLibrary.GetMovies", {
-            "properties": PROPERTIES, "sort": {"method": "title"}, "limits": {"start": start, "end": start + PAGE}})
+            "properties": properties, "sort": {"method": "title"}, "limits": {"start": start, "end": start + PAGE}})
         got = part.get("movies") or []
         entries += got
         total = (part.get("limits") or {}).get("total", 0)
         start += PAGE
         if not got or start >= total:
             break
+    return entries
+
+
+def movies_with_files(url, user="", password=""):
+    """All movies in the Kodi library that are one playable file. Returns (movies, notes).
+
+    `notes` says what was left out and why, for the person to read."""
     notes = []
-    entries, missing = drop_missing_files(entries)
+    entries, missing = drop_missing_files(read_entries(url, user, password, PROPERTIES))
     if missing:
         notes.append(f"{missing} Kodi movie{'s' if missing != 1 else ''} left out because the file is not on disk. "
                      "Kodi's library is out of date: Clean library in Kodi removes them.")
@@ -165,3 +170,35 @@ def movies_with_files(url, user="", password=""):
         notes.append(f"{left_out} Kodi movie{'s' if left_out != 1 else ''} left out: stacked files, add-on or "
                      "disc-folder paths have no single file name for a track to match.")
     return movies, notes
+
+
+# ---- tagging (the only place this program writes to Kodi) ----------------------------------------------
+
+def plan_tags(entries, track_names, tag):
+    """Work out which movies need the tag added or removed. Nothing is changed here.
+
+    A movie has a wind track when a file in windtracks has exactly the name HTFanControl will look for.
+    Returns {"add": [(movieid, title, new tag list)], "remove": [...], "unchanged": number}.
+    Only this one tag is ever touched; a movie's other tags are carried over as they are."""
+    names = {name.lower() for name in track_names}
+    plan = {"add": [], "remove": [], "unchanged": 0}
+    for entry in entries:
+        name = track_name(entry.get("file"))
+        if not name or entry.get("movieid") is None:
+            continue
+        current = [t for t in (entry.get("tag") or []) if isinstance(t, str)]
+        tagged = any(t.lower() == tag.lower() for t in current)
+        has_track = name.lower() in names
+        title = f"{entry.get('title')} ({year_of(name, entry.get('year')) or '?'})"
+        if has_track and not tagged:
+            plan["add"].append((entry["movieid"], title, current + [tag]))
+        elif tagged and not has_track:
+            plan["remove"].append((entry["movieid"], title, [t for t in current if t.lower() != tag.lower()]))
+        else:
+            plan["unchanged"] += 1 if tagged else 0
+    return plan
+
+
+def set_tags(url, user, password, movieid, tags):
+    """Give one movie exactly this list of tags (the caller passes the full list, other tags included)."""
+    call(url, user, password, "VideoLibrary.SetMovieDetails", {"movieid": int(movieid), "tag": tags})
