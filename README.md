@@ -3,7 +3,7 @@
 > **Beta (0.10.1).** Works for me, not tested by anyone else yet. Be the first? Please report problems (see [Known limitations and feedback](#known-limitations-and-feedback)).
 
 Finds [HTFanControl](https://github.com/nicko88/HTFanControl) wind-tracks for the
-movies in your Radarr library, then renames and imports them.
+movies in your Radarr or Kodi library, then renames and imports them.
 
 The track list comes from [Wind Track Finder](https://sreenathkc.github.io/avs-windtracks/)
 by [sreenathkc](https://github.com/sreenathkc/avs-windtracks). Breezarr reads its public page
@@ -14,7 +14,7 @@ All credit for the tracks goes to their authors on
 
 This was entirely coded using AI, directing it as best I could, because I really wanted this program to exist (and I wouldn't have managed to make this without it). Hopefully its of use to the amazing members of this niche home theatre community!    
 
-## Link your Radarr library, and let Breezarr search for matching wind-tracks
+## Link your Radarr or Kodi library, and let Breezarr search for matching wind-tracks
 <img width="1702" height="1005" alt="Breezar_Found_Matches_Screenshot" src="https://github.com/user-attachments/assets/e6d87afc-a3ba-42c5-951e-21aedb6b04c0" />
 Select some or all, with or without audio fingerprints, to queue up for download.   
 
@@ -36,13 +36,18 @@ so HTFanControl knows which track to load.
 Radarr changing a movie to a different quality profile can break wind-track links.
 Breezarr helps managing your wind-tracks so they keep working with dynamic libraries.
 
+## Tag movies in your Kodi library dynamically
+<img width="1655" height="426" alt="image" src="https://github.com/user-attachments/assets/de4f3fef-065b-42f5-b600-46cec58a6205" />
+And never lose track again of your wind powered movies. Simply filter by tag or create a Smart Playlist 
+to easily group and find movies for which you have the wind track.
+
 
 Feature requests? Bug reports? Takedown requests? Just open an issue on GitHub and I'll get back to you.
 
 
 ## What it does and doesn't do
 
-- It matches your Radarr library to the tracks listed, and renames and imports tracks you have downloaded into HTFanControl's `windtracks` folder.
+- It matches your Radarr and Kodi (Omega) library to the tracks listed, and renames and imports tracks you have downloaded into HTFanControl's `windtracks` folder.
 - It does not come packed with wind tracks.
 - It does not get around AVS Forum's block on automated downloads. If AVS refuses, it stops and you download by hand.
 - It does not bulk-download tracks or repeatedly poll anyone's servers. Downloads run one at a time, only for the movies you ticked, and stop at the first refusal from a site.
@@ -51,8 +56,8 @@ Feature requests? Bug reports? Takedown requests? Just open an issue on GitHub a
 ## Tested on
 
 Automated tests and a scripted browser run cover the matching, import, rename, upgrade check,
-the download list and the security checks, using a pretend Radarr. I've tested as many cases by hand as I could think of with a real instance of Radarr, running Breezarr on Windows. Not yet tried by anyone else: Linux and macOS, other
-Radarr versions, and automatic downloads from AVS Forum and Google Drive (AVS currently refuses them).
+the download list and the security checks, using a pretend Radarr and Kodi instance. I've tested as many cases by hand as I could think of with a real instance of Radarr and Kodi, running Breezarr on Windows. Not yet tried by anyone else: Linux and macOS, other
+Radarr versions, Kodi versions besides Omega, and automatic downloads from AVS Forum and Google Drive (AVS currently refuses them).
 
 ## Requirements
 
