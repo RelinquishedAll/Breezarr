@@ -120,7 +120,22 @@ function applySource() {
   $("key").value = "";
   $("key").placeholder = (kodi ? savedSettings.kodi_has_key : savedSettings.has_key) ? "Saved. Leave empty to keep using it" : "";
 }
-$("source").onchange = applySource;
+$("source").onchange = () => { applySource(); $("connMsg").textContent = ""; };
+$("url").addEventListener("input", () => { $("connMsg").textContent = ""; });
+
+$("testConn").onclick = () => busy(async () => {
+  const note = $("connMsg");
+  note.className = "";
+  note.textContent = "Testing...";
+  try {
+    await api("/test", connection());
+    note.textContent = "Connection Successful \u2714";
+    note.className = "good";
+  } catch (e) {
+    note.textContent = "Connection Failed \u2718 Reason: " + e.message;
+    note.className = "bad";
+  }
+}, "connMsg");
 
 function showSettings(saved) {
   savedSettings = saved;
@@ -225,6 +240,7 @@ function drawRow(row, table) {
   const movie = el("td", "", trs[0]);
   movie.rowSpan = count;
   link(row.title, row.link, movie);
+  if (row.file) { el("br", "", movie); el("small", row.file, movie); }   // one of several copies of this movie
   if (!row.tracks.length) {
     el("td", "-", trs[0]).colSpan = 3;
     return;
@@ -250,6 +266,7 @@ function drawCloseRow(row, table) {
   const movie = el("td", "", top);
   movie.colSpan = 4;
   link(row.title, row.link, movie);
+  if (row.file) { el("br", "", movie); el("small", row.file, movie); }
   const boxes = [];
   row.tracks.forEach((t, i) => {
     const tr = el("tr", "", table);

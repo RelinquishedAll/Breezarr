@@ -68,7 +68,7 @@ A page opens at http://127.0.0.1:8765. Add `--no-browser` to only start the serv
 
 ## Use
 
-1. Choose your **Library source** (Radarr or Kodi), enter its address (tick **SSL** if you use https) and API key or Kodi login, and choose your HTFanControl folder.
+1. Choose your **Library source** (Radarr or Kodi), enter its address (tick **SSL** if you use https) and API key or Kodi login, and choose your HTFanControl folder. **Test Connection** checks the address and login and tells you why if it fails.
 2. Click **Search**. Each movie shows its wind tracks with the author and two manual download buttons: **Wind Track only** (the AVS attachment) and **Wind Track with Fingerprints** (the HTFanControl app's zip, which can hold audio fingerprints). A grey button means that file is not available.
 3. Tick the movies you want and use **Download Selected** or **Download All** (also at the bottom of the Found and Close lists). A **Downloads** list appears: blue while Breezarr tries, green when it worked, orange when it failed. AVS currently refuses automated downloads, so expect to use the manual buttons.
    - **Prefer Fingerprint** makes the automatic download fetch the app's file instead, which is the only one that can include fingerprints. It is only needed for audio sync and makes files much bigger.
@@ -137,6 +137,8 @@ web server username and password.
 - Title, year and file name are read from Kodi's JSON-RPC interface. Kodi's database files are never opened.
 - The track name is the movie's file name without extension, as HTFanControl derives it from Kodi. A `(year)` in the file name is used
   as the year, because wind tracks are named that way; otherwise Kodi's year is used.
+- If Kodi's library is out of date, entries for files that no longer exist are left out, so old releases you replaced do not show up. This only happens when Breezarr can see your files (it runs on the same computer, or the same drives are connected) and most of the files are found; the page says how many were left out. **Clean library** in Kodi removes such entries for good.
+- Several files of the same movie (two releases on disk) are listed separately, with the file name under the title.
 - Movies Kodi stores as stacked files, through add-ons, or as disc folders have no single file name and are left out. The page says how many.
 - The password goes to Kodi unencrypted (Kodi's web server uses plain http), so only use it on your home network.
 - **Check for upgraded files** works with Kodi too, matching by the `{imdb-…}`/`{tmdb-…}` tag in file names or by the movie's IMDb or TMDB id that Kodi holds, and otherwise by title and year.

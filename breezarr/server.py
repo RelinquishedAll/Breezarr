@@ -3,6 +3,7 @@
 Security: listens on this computer only, checks the Host header, and every
 action needs a random token that only our own page receives.
 """
+import collections
 import json
 import os
 import secrets
@@ -40,27 +41,42 @@ def forget(params):
     return config.public_settings()
 
 
-def read_library(params):
-    """Read the movie library from Radarr or Kodi, with the address and key the page sent (or the saved key).
-    Returns (address, movies, folder text, notes about anything left out)."""
-    home_text = (params.get("home") or "").strip()
+def connection_details(params):
+    """Address, login and source from the page. A saved password is used only for the address and user it was saved with."""
     url = radarr.clean_url(params.get("url"))
     if params.get("source") == "kodi":
         if not url:
             raise ValueError("Enter your Kodi address.")
         user = (params.get("user") or "").strip()
-        password = params.get("key") or config.stored_kodi_key(url, user)
-        movies, notes = kodi.movies_with_files(url, user, password)
-        if params.get("remember"):
-            config.save(url, home_text, password, "kodi", user)
-        return url, movies, home_text, notes
+        return "kodi", url, user, params.get("key") or config.stored_kodi_key(url, user)
     key = (params.get("key") or "").strip() or config.stored_key(url)
     if not url or not key:
         raise ValueError("Enter your Radarr address and API key.")
-    movies = radarr.movies_with_files(url, key)
+    return "radarr", url, "", key
+
+
+def test_connection(params):
+    """Check the address and login, nothing else. Errors come back as readable messages."""
+    source, url, user, key = connection_details(params)
+    if source == "kodi":
+        kodi.test_connection(url, user, key)
+    else:
+        radarr.test_connection(url, key)
+    return {"ok": True}
+
+
+def read_library(params):
+    """Read the movie library from Radarr or Kodi, with the address and key the page sent (or the saved key).
+    Returns (address, movies, folder text, notes about anything left out)."""
+    source, url, user, key = connection_details(params)
+    home_text = (params.get("home") or "").strip()
+    if source == "kodi":
+        movies, notes = kodi.movies_with_files(url, user, key)
+    else:
+        movies, notes = radarr.movies_with_files(url, key), []
     if params.get("remember"):
-        config.save(url, home_text, key)
-    return url, movies, home_text, []
+        config.save(url, home_text, key, source, user)
+    return url, movies, home_text, notes
 
 
 def search(params):
@@ -77,6 +93,7 @@ def search(params):
     track_list, origin = tracks.load_tracks()
     movies.clear()
     rows = []
+    copies = collections.Counter((m["title"], m.get("year")) for m in library_movies)
     for movie in sorted(library_movies, key=lambda m: tracks.normalise(m["title"])):
         video = matching.video_name(movie)
         if owned and owned(movie, video):
@@ -89,6 +106,7 @@ def search(params):
         movies[ident] = {"title": movie["title"], "year": movie.get("year"), "video": video, "tracks": hits,
                          "radarr_id": movie.get("id")}
         rows.append({"id": ident, "title": f"{movie['title']} ({movie.get('year')})", "status": status,
+                     "file": video if copies[(movie["title"], movie.get("year"))] > 1 else "",   # tells copies of one movie apart
                      "link": "" if params.get("source") == "kodi" else f"{url}/movie/{movie.get('titleSlug') or movie.get('tmdbId')}",
                      "tracks": hits})
     return {"rows": rows, "total": len(library_movies), "excluded": len(library_movies) - len(rows),
@@ -191,7 +209,10 @@ def pending(params):
         info = log.get(f.name)
         files.append({"name": f.name, "movie": f"{info['title']} ({info['year']})" if info else "",
                       "guess": "" if info else matching.guess_movie(f.name, movies)})
-    return {"files": files, "movies": [{"id": k, "title": f"{m['title']} ({m['year']})"} for k, m in movies.items()]}
+    copies = collections.Counter((m["title"], m["year"]) for m in movies.values())
+    # Several files of one movie (say two releases in Kodi) get their file name added, so they can be told apart.
+    label = lambda m: f"{m['title']} ({m['year']})" + (f" - {m['video']}" if copies[(m["title"], m["year"])] > 1 else "")
+    return {"files": files, "movies": [{"id": k, "title": label(m)} for k, m in movies.items()]}
 
 
 def import_files(params):
@@ -311,7 +332,7 @@ def upgrades_remove(params):
     return {"messages": messages + ([warning] if warning else [])}
 
 
-ACTIONS = {"/settings": settings, "/forget": forget, "/search": search, "/setup": setup, "/browse": browse,
+ACTIONS = {"/settings": settings, "/forget": forget, "/search": search, "/test": test_connection, "/setup": setup, "/browse": browse,
            "/download": download, "/collect": collect, "/pending": pending, "/import": import_files,
            "/upgrades": upgrades_check, "/rename": upgrades_rename, "/remove": upgrades_remove,
            "/openimport": open_import, "/emptyimport": empty_import}

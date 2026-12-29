@@ -9,6 +9,7 @@ title, year and the file name (without extension) that HTFanControl will look fo
 """
 import base64
 import json
+import os
 import re
 import urllib.error
 import urllib.parse
@@ -113,6 +114,32 @@ def call(url, user, password, method, params=None):
     return reply["result"]
 
 
+def test_connection(url, user="", password=""):
+    """Check that Kodi's web server answers and accepts the login, without reading the library."""
+    call(url, user, password, "JSONRPC.Ping")
+
+
+def _on_disk(path):
+    try:
+        return os.path.isfile(path)
+    except (OSError, ValueError):
+        return False
+
+
+def drop_missing_files(entries):
+    """Leave out Kodi entries whose file is gone from disk (a library that was never cleaned).
+
+    This is only possible, and only done, when this computer can see the files: more than half of the
+    entries with a plain local path must exist. Otherwise the paths mean nothing here (Kodi on another
+    device, a drive that is not connected) and everything is kept. Returns (kept entries, number dropped)."""
+    local = [e for e in entries if e.get("file") and not re.match(r"[a-z][a-z0-9+.-]+://", e["file"], re.I)]
+    present = {id(e) for e in local if _on_disk(e["file"])}
+    if not local or len(present) * 2 <= len(local):
+        return entries, 0
+    gone = {id(e) for e in local} - present
+    return [e for e in entries if id(e) not in gone], len(gone)
+
+
 def movies_with_files(url, user="", password=""):
     """All movies in the Kodi library that are one playable file. Returns (movies, notes).
 
@@ -127,8 +154,12 @@ def movies_with_files(url, user="", password=""):
         start += PAGE
         if not got or start >= total:
             break
-    movies = [m for m in (to_movie(e) for e in entries) if m]
     notes = []
+    entries, missing = drop_missing_files(entries)
+    if missing:
+        notes.append(f"{missing} Kodi movie{'s' if missing != 1 else ''} left out because the file is not on disk. "
+                     "Kodi's library is out of date: Clean library in Kodi removes them.")
+    movies = [m for m in (to_movie(e) for e in entries) if m]
     left_out = len(entries) - len(movies)
     if left_out:
         notes.append(f"{left_out} Kodi movie{'s' if left_out != 1 else ''} left out: stacked files, add-on or "

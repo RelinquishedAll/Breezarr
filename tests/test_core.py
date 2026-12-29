@@ -365,6 +365,11 @@ class KodiLibrary(unittest.TestCase):
                     self.send_response(401); self.end_headers(); return
                 if self.path != "/jsonrpc":
                     self.send_response(404); self.end_headers(); return
+                if body["method"] == "JSONRPC.Ping":
+                    result = "pong"
+                    data = _json.dumps({"jsonrpc": "2.0", "id": 1, "result": result}).encode()
+                    self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+                    return
                 limits = body["params"]["limits"]
                 result = {"movies": outer.ENTRIES[limits["start"]:limits["end"]],
                           "limits": {"start": limits["start"], "end": limits["end"], "total": len(outer.ENTRIES)}}
@@ -443,6 +448,46 @@ class KodiLibrary(unittest.TestCase):
         self.assertEqual(rows["A Good Person (2023)"]["status"], "none")
         self.assertEqual(rows["A Clockwork Orange (1971)"]["link"], "")
         self.assertIn("left out", reply["notice"])
+
+    def test_entries_whose_file_is_gone_are_left_out_only_when_the_files_can_be_seen(self):
+        folder = Path(tempfile.mkdtemp())
+        for name in ("Fargo PTV.mkv", "Heat.mkv", "Alien.mkv", "Jaws.mkv"):
+            (folder / name).write_bytes(b"x")
+        entry = lambda name, title: {"title": title, "year": 1996, "file": str(folder / name), "imdbnumber": ""}
+        entries = [entry("Fargo PTV.mkv", "Fargo"), entry("Fargo Remux.mkv", "Fargo"), entry("Fargo HMAX.mkv", "Fargo"),
+                   entry("Heat.mkv", "Heat"), entry("Alien.mkv", "Alien"), entry("Jaws.mkv", "Jaws"), {"title": "Net", "year": 2000, "file": "smb://nas/Net (2000).mkv", "imdbnumber": ""}]
+        kept, dropped = kodi.drop_missing_files(entries)
+        self.assertEqual((dropped, [e["title"] for e in kept]), (2, ["Fargo", "Heat", "Alien", "Jaws", "Net"]))   # network paths are never judged
+        # Nothing on disk is visible from here (Kodi on another device): keep everything.
+        far = [dict(e, file="U:\\nowhere\\" + e["title"] + ".mkv") for e in entries[:6]]
+        self.assertEqual(kodi.drop_missing_files(far), (far, 0))
+        # Only half of them visible is not enough to trust the check either.
+        half = entries[:2]
+        self.assertEqual(kodi.drop_missing_files(half), (half, 0))
+
+    def test_copies_of_one_movie_can_be_told_apart(self):
+        server.movies.clear()
+        server.movies.update({"0": {"title": "Fargo", "year": 1996, "video": "Fargo PTV"},
+                              "1": {"title": "Fargo", "year": 1996, "video": "Fargo Remux"},
+                              "2": {"title": "Heat", "year": 1995, "video": "Heat 1080p"}})
+        labels = [m["title"] for m in server.pending({"home": str(self._home())})["movies"]]
+        self.assertEqual(labels, ["Fargo (1996) - Fargo PTV", "Fargo (1996) - Fargo Remux", "Heat (1995)"])
+
+    def _home(self):
+        home = Path(tempfile.mkdtemp())
+        (home / "HTFanControl.exe").write_bytes(b"")
+        library.create_folders(home)
+        return home
+
+    def test_connection_test_says_why_it_failed(self):
+        self.assertEqual(server.test_connection({"source": "kodi", "url": self.url}), {"ok": True})
+        self.password_ok = False
+        with self.assertRaisesRegex(ValueError, "rejected the username or password"):
+            server.test_connection({"source": "kodi", "url": self.url, "user": "kodi", "key": "wrong"})
+        with self.assertRaisesRegex(ValueError, "Enter your Radarr address and API key"):
+            server.test_connection({"source": "radarr", "url": self.url})
+        with self.assertRaisesRegex(ValueError, "Could not reach Radarr"):
+            server.test_connection({"source": "radarr", "url": "http://127.0.0.1:1", "key": "k"})
 
     def test_upgrade_check_copes_with_movies_that_have_no_id(self):
         home = Path(tempfile.mkdtemp())

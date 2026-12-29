@@ -21,12 +21,12 @@ def clean_url(text):
     return url
 
 
-def movies_with_files(url, key):
-    """All movies in Radarr that have a file on disk. Raises ValueError with a readable message on failure."""
-    request = urllib.request.Request(url + "/api/v3/movie", headers={"X-Api-Key": key})
+def get_json(url, key, path):
+    """GET one Radarr API path and return the decoded JSON. Raises ValueError with a readable message on failure."""
+    request = urllib.request.Request(url + path, headers={"X-Api-Key": key})
     try:
         with urllib.request.build_opener(_NoRedirect).open(request, timeout=30) as response:
-            movies = json.load(response)
+            return json.load(response)
     except urllib.error.HTTPError as e:
         if e.code == 401:
             raise ValueError("Radarr rejected the API key.")
@@ -37,4 +37,13 @@ def movies_with_files(url, key):
         raise ValueError(f"Could not reach Radarr: {e.reason}")
     except json.JSONDecodeError:
         raise ValueError("That address did not return Radarr data. Check the port and URL base.")
-    return [m for m in movies if m.get("hasFile")]
+
+
+def test_connection(url, key):
+    """Check that Radarr answers and accepts the key, without reading the library."""
+    get_json(url, key, "/api/v3/system/status")
+
+
+def movies_with_files(url, key):
+    """All movies in Radarr that have a file on disk. Raises ValueError with a readable message on failure."""
+    return [m for m in get_json(url, key, "/api/v3/movie") if m.get("hasFile")]
