@@ -8,6 +8,8 @@ from .tracks import NUMBERS, edition_of, normalise
 
 def video_name(movie):
     """The movie's filename without extension: the name HTFanControl looks for."""
+    if movie.get("videoName"):  # a library that gives the name directly (Kodi)
+        return movie["videoName"]
     path = (movie.get("movieFile") or {}).get("relativePath") or ""
     return Path(path.replace("\\", "/")).stem
 

@@ -46,7 +46,7 @@ Feature requests? Bug reports? Takedown requests? Just open an issue on GitHub a
 - It does not come packed with wind tracks.
 - It does not get around AVS Forum's block on automated downloads. If AVS refuses, it stops and you download by hand.
 - It does not bulk-download tracks or repeatedly poll anyone's servers. Downloads run one at a time, only for the movies you ticked, and stop at the first refusal from a site.
-- It only talks to Radarr (your address), the Wind Track Finder page, HTFanControl's track list, avsforum.com links, and, only when you tick **Prefer Fingerprint**, the HTFanControl app's files on Google Drive (with a pause between files). Your API key stays on your computer.
+- It only talks to Radarr or Kodi (your address), the Wind Track Finder page, HTFanControl's track list, avsforum.com links, and, only when you tick **Prefer Fingerprint**, the HTFanControl app's files on Google Drive (with a pause between files). Your API key stays on your computer.
 
 ## Tested on
 
@@ -57,7 +57,7 @@ Radarr versions, and automatic downloads from AVS Forum and Google Drive (AVS cu
 ## Requirements
 
 - Python 3.8 or newer (no extra packages)
-- Radarr, and its API key (Settings > General > Security)
+- Radarr and its API key (Settings > General > Security), **or** Kodi with its web server on (see below)
 - HTFanControl
 
 ## Run
@@ -68,7 +68,7 @@ A page opens at http://127.0.0.1:8765. Add `--no-browser` to only start the serv
 
 ## Use
 
-1. Enter the Radarr address (tick **SSL** if you use https) and API key, and choose your HTFanControl folder.
+1. Choose your **Library source** (Radarr or Kodi), enter its address (tick **SSL** if you use https) and API key or Kodi login, and choose your HTFanControl folder.
 2. Click **Search**. Each movie shows its wind tracks with the author and two manual download buttons: **Wind Track only** (the AVS attachment) and **Wind Track with Fingerprints** (the HTFanControl app's zip, which can hold audio fingerprints). A grey button means that file is not available.
 3. Tick the movies you want and use **Download Selected** or **Download All** (also at the bottom of the Found and Close lists). A **Downloads** list appears: blue while Breezarr tries, green when it worked, orange when it failed. AVS currently refuses automated downloads, so expect to use the manual buttons.
    - **Prefer Fingerprint** makes the automatic download fetch the app's file instead, which is the only one that can include fingerprints. It is only needed for audio sync and makes files much bigger.
@@ -127,6 +127,20 @@ use audio sync: HTFanControl fails without the fingerprints.
 on **Check folder**, **Search** and **Import**, including files you added or removed by hand.
 Titles for hand-added files are guessed from their names.
 
+## Using Kodi instead of Radarr
+
+Breezarr can read your movie list from Kodi (tested with Kodi 21 Omega). In Kodi, switch on **Allow remote control via HTTP**
+in the Services settings (the same setting HTFanControl needs to follow Kodi playback). Then pick **Kodi** as the library source
+and enter Kodi's address (for example `127.0.0.1:8080`, or the address of another device running Kodi) and, if you set one, the
+web server username and password.
+
+- Title, year and file name are read from Kodi's JSON-RPC interface. Kodi's database files are never opened.
+- The track name is the movie's file name without extension, as HTFanControl derives it from Kodi. A `(year)` in the file name is used
+  as the year, because wind tracks are named that way; otherwise Kodi's year is used.
+- Movies Kodi stores as stacked files, through add-ons, or as disc folders have no single file name and are left out. The page says how many.
+- The password goes to Kodi unencrypted (Kodi's web server uses plain http), so only use it on your home network.
+- **Check for upgraded files** works with Kodi too, matching by the `{imdb-…}`/`{tmdb-…}` tag in file names or by the movie's IMDb or TMDB id that Kodi holds, and otherwise by title and year.
+
 ## Your API key
 
 A Radarr API key gives **full control** of Radarr, so treat it like a password.
@@ -156,7 +170,8 @@ Track Finder) next to `breezarr.py` to use it instead of the website.
 | `breezarr/tracks.py` | Loads and reads the track list |
 | `breezarr/matching.py` | Matches tracks to movies |
 | `breezarr/library.py` | HTFanControl folder, import, index |
-| `breezarr/upgrades.py` | Follows movie files that Radarr renamed |
+| `breezarr/kodi.py` | Reads the movie library from Kodi |
+| `breezarr/upgrades.py` | Follows movie files that Radarr or Kodi renamed |
 | `breezarr/cli.py` | `--check` without the page |
 | `breezarr/downloads.py` | AVS and app-file downloads, moving your own downloads into Import |
 | `breezarr/server.py` | Local web server |
@@ -170,7 +185,7 @@ Run the tests with `python -m unittest discover tests`.
 - Tracks split into parts (so far only the Lord of the Rings films) cannot be played by HTFanControl as parts. Breezarr leaves them alone; use a whole-movie track.
 - When a movie has several candidate tracks, the automatic download takes the first usable one. The others have their own manual buttons.
 - Matching is by title, year and edition. Always check that the track is for the same cut as your file.
-- Only Radarr is supported for now.
+- Only Radarr and Kodi (Omega) are supported for now. Kodi support is new and has only been tried on one library.
 
 Found a bug or a wrong match? Open an issue on GitHub or reply in the AVS Forum thread, with
 what you clicked and what you expected. Never post your API key.

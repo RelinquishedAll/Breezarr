@@ -1,6 +1,10 @@
+import base64
+import http.server
+import json
 import os
 import sys
 import io
+import threading
 import tempfile
 import zipfile
 import unittest
@@ -9,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ["BREEZARR_DATA"] = tempfile.mkdtemp()  # never touch real settings
 
-from breezarr import config, downloads, library, matching, server, tracks, upgrades  # noqa: E402
+from breezarr import config, downloads, kodi, library, matching, server, tracks, upgrades  # noqa: E402
 
 TRACK = b"00:00:01.000,ECO\n"
 
@@ -332,6 +336,122 @@ class RemoveLeftovers(unittest.TestCase):
                          ["Alien 2160p.txt", "Heat 1080p.txt", "Jaws 1080p.txt"])
         self.assertEqual(sum(m.startswith("Removed") for m in reply["messages"]), 1)
         self.assertEqual(sum(m.startswith("SKIPPED") for m in reply["messages"]), 2)
+
+
+class KodiLibrary(unittest.TestCase):
+    """Reading the movie library from Kodi's JSON-RPC interface."""
+    ENTRIES = [
+        {"title": "A Clockwork Orange", "originaltitle": "A Clockwork Orange", "year": 1972, "imdbnumber": "185",
+         "file": "U:\\htpc\\movies\\A Clockwork Orange (1971)\\A Clockwork Orange (1971) {imdb-tt0066921} [Remux-2160p]-3L.mkv"},
+        {"title": "A Good Person", "originaltitle": "A Good Person", "year": 2023, "imdbnumber": "800787",
+         "file": "U:\\htpc\\movies\\A Good Person (2023)\\A.Good.Person.2023.1080p.BluRay.REMUX.AVC-TRiToN.mkv"},
+        {"title": "Amélie", "originaltitle": "Le Fabuleux Destin d'Amélie Poulain", "year": 0, "imdbnumber": "tt0211915",
+         "file": "smb://nas/movies/Amelie (2001)/Amelie (2001).mkv"},
+        {"title": "Two Parter", "year": 1999, "file": "stack://a/cd1.avi , a/cd2.avi", "imdbnumber": ""},
+        {"title": "From A Plugin", "year": 2000, "file": "plugin://plugin.video.x/?id=1", "imdbnumber": ""},
+        {"title": "Disc Movie", "year": 2010, "file": "bluray://udf%253a%252f%252fnas%252fdisc%252fDisc%2520Movie%2520(2010).iso/", "imdbnumber": ""},
+    ]
+
+    def setUp(self):
+        import json as _json
+        outer = self
+        outer.requests, outer.password_ok = [], True
+
+        class Fake(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = _json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                outer.requests.append((body, self.headers.get("Authorization")))
+                if not outer.password_ok:
+                    self.send_response(401); self.end_headers(); return
+                if self.path != "/jsonrpc":
+                    self.send_response(404); self.end_headers(); return
+                limits = body["params"]["limits"]
+                result = {"movies": outer.ENTRIES[limits["start"]:limits["end"]],
+                          "limits": {"start": limits["start"], "end": limits["end"], "total": len(outer.ENTRIES)}}
+                data = _json.dumps({"jsonrpc": "2.0", "id": 1, "result": result}).encode()
+                self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        self.httpd = http.server.HTTPServer(("127.0.0.1", 0), Fake)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.httpd.server_port}"
+        self.real_page = kodi.PAGE
+        kodi.PAGE = 2                                   # force several requests
+
+    def tearDown(self):
+        kodi.PAGE = self.real_page
+        self.httpd.shutdown()
+
+    def test_file_names_are_the_ones_htfancontrol_looks_for(self):
+        self.assertEqual(kodi.track_name("U:\\htpc\\Movie (2001)\\Movie (2001) [x].mkv"), "Movie (2001) [x]")
+        self.assertEqual(kodi.track_name("smb://nas/m/Alien (1979).mkv"), "Alien (1979)")
+        self.assertEqual(kodi.track_name("A.Good.Person.2023.1080p.mkv"), "A.Good.Person.2023.1080p")
+        self.assertEqual(kodi.track_name("bluray://udf%253a%252f%252fnas%252fDisc%2520One%2520(2010).iso/"), "Disc One (2010)")
+        for none in ("stack://a.avi , b.avi", "plugin://x/?id=1", "bluray://nas/folder/BDMV/", "", None):
+            self.assertIsNone(kodi.track_name(none), none)
+
+    def test_movies_come_back_in_the_shape_the_rest_of_the_program_uses(self):
+        movies, notes = kodi.movies_with_files(self.url)
+        self.assertEqual([m["title"] for m in movies], ["A Clockwork Orange", "A Good Person", "Amélie", "Disc Movie"])
+        orange = movies[0]
+        self.assertEqual((orange["year"], orange["tmdbId"], orange["id"]), (1971, 185, "kodi:185"))   # year from the file name
+        self.assertEqual(matching.video_name(orange), "A Clockwork Orange (1971) {imdb-tt0066921} [Remux-2160p]-3L")
+        self.assertEqual(movies[1]["year"], 2023)                                                       # Kodi's year when the name has none
+        amelie = movies[2]
+        self.assertEqual((amelie["year"], amelie["imdbId"], amelie["originalTitle"]), (2001, "tt0211915", "Le Fabuleux Destin d'Amélie Poulain"))
+        self.assertIsNone(movies[3]["id"])                                                              # no stable id: never tied by id
+        self.assertIn("2 Kodi movies left out", notes[0])
+        self.assertEqual(len(self.requests), 3)                                                          # paged: 2 + 2 + 2
+
+    def test_login_is_sent_only_when_given_and_errors_are_readable(self):
+        kodi.movies_with_files(self.url)
+        self.assertIsNone(self.requests[0][1])
+        kodi.movies_with_files(self.url, "kodi", "secret")
+        self.assertEqual(self.requests[-1][1], "Basic " + base64.b64encode(b"kodi:secret").decode())
+        self.password_ok = False
+        with self.assertRaisesRegex(ValueError, "rejected the username or password"):
+            kodi.movies_with_files(self.url, "kodi", "wrong")
+        with self.assertRaisesRegex(ValueError, "Could not reach Kodi"):
+            kodi.movies_with_files("http://127.0.0.1:1")
+
+    def test_saved_kodi_password_is_tied_to_its_address_and_user(self):
+        os.environ["BREEZARR_DATA"] = tempfile.mkdtemp()
+        config.save("http://radarr:7878", "C:\\HTFC", "radarr-key")
+        config.save("http://kodi:8080", "C:\\HTFC", "kodi-pass", "kodi", "kodi")
+        self.assertEqual(config.stored_kodi_key("http://kodi:8080", "kodi"), "kodi-pass")
+        self.assertEqual(config.stored_kodi_key("http://elsewhere:8080", "kodi"), "")
+        self.assertEqual(config.stored_kodi_key("http://kodi:8080", "someone"), "")
+        self.assertEqual(config.stored_key("http://radarr:7878"), "radarr-key")      # saving Kodi kept Radarr's key
+        shown = config.public_settings()
+        self.assertEqual((shown["source"], shown["kodi_user"], shown["kodi_has_key"], shown["has_key"]), ("kodi", "kodi", True, True))
+        self.assertNotIn("kodi-pass", json.dumps(shown))
+
+    def test_search_runs_on_kodi_movies(self):
+        track_list = [tracks.parse_track("A Clockwork Orange (1971)", "https://avs/1", "https://www.avsforum.com/attachments/1/", "a"),
+                      tracks.parse_track("Amelie (2001)", "https://avs/2", "https://www.avsforum.com/attachments/2/", "b")]
+        real = tracks.load_tracks
+        tracks.load_tracks = lambda: (track_list, "test")
+        try:
+            reply = server.search({"source": "kodi", "url": self.url, "home": ""})
+        finally:
+            tracks.load_tracks = real
+        rows = {r["title"]: r for r in reply["rows"]}
+        self.assertEqual(rows["A Clockwork Orange (1971)"]["status"], "found")         # Kodi said 1972; the file name wins
+        self.assertEqual(rows["Amélie (2001)"]["status"], "found")
+        self.assertEqual(rows["A Good Person (2023)"]["status"], "none")
+        self.assertEqual(rows["A Clockwork Orange (1971)"]["link"], "")
+        self.assertIn("left out", reply["notice"])
+
+    def test_upgrade_check_copes_with_movies_that_have_no_id(self):
+        home = Path(tempfile.mkdtemp())
+        library.create_folders(home)
+        (home / "windtracks" / "Disc Movie (2010) 720p.txt").write_bytes(TRACK)
+        library.sync_index(home)
+        movie = {"title": "Disc Movie", "year": 2010, "id": None, "hasFile": True, "videoName": "Disc Movie (2010) 2160p"}
+        found = upgrades.find(home, [movie])
+        self.assertEqual([(f["new"], f["radarr_id"], f["guess"]) for f in found], [("Disc Movie (2010) 2160p.txt", "", True)])
 
 
 class Security(unittest.TestCase):

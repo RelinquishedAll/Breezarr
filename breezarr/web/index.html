@@ -8,14 +8,20 @@
 <h1>Breezarr</h1>
 
 <h2>Settings</h2>
-<div><label for="url">Radarr address</label>
-  <button class="info" data-tip="Network address of your Radarr instance. Format: 127.0.0.1:7878">i</button></div>
+<div><label for="source">Library source</label>
+  <button class="info" data-tip="Where your movie list comes from: Radarr, or Kodi (its web interface).">i</button></div>
+<select id="source"><option value="radarr">Radarr</option><option value="kodi">Kodi</option></select>
+<div><label for="url" id="urlLabel">Radarr address</label>
+  <button class="info" id="urlTip" data-tip="Network address of your Radarr instance. Format: 127.0.0.1:7878">i</button></div>
 <div class="row">
   <input id="url" placeholder="127.0.0.1:7878">
   <label><input type="checkbox" id="ssl"> SSL</label>
 </div>
-<div><label for="key">API key</label>
-  <button class="info" data-tip="Your Radarr API key, used to read your movie library. Found in Radarr under Settings > General > Security. More info in the Readme.">i</button></div>
+<div id="userRow" hidden><div><label for="user">Username</label>
+  <button class="info" data-tip="The username of Kodi's web server, if you set one. Leave empty if there is none.">i</button></div>
+<input id="user" autocomplete="off"></div>
+<div><label for="key" id="keyLabel">API key</label>
+  <button class="info" id="keyTip" data-tip="Your Radarr API key, used to read your movie library. Found in Radarr under Settings > General > Security. More info in the Readme.">i</button></div>
 <input id="key" type="password" autocomplete="off">
 <div><label for="home">HTFanControl folder</label>
   <button class="info" data-tip="Where HTFanControl is installed. Used to find your existing wind tracks and save new ones.">i</button></div>

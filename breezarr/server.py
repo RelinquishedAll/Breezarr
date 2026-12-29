@@ -14,7 +14,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import config, downloads, library, matching, radarr, tracks, upgrades
+from . import config, downloads, kodi, library, matching, radarr, tracks, upgrades
 
 PORT = 8765
 WEB = Path(__file__).parent / "web"
@@ -40,22 +40,32 @@ def forget(params):
     return config.public_settings()
 
 
-def radarr_library(params):
-    """Read the library from Radarr with the address and key the page sent (or the saved key)."""
+def read_library(params):
+    """Read the movie library from Radarr or Kodi, with the address and key the page sent (or the saved key).
+    Returns (address, movies, folder text, notes about anything left out)."""
+    home_text = (params.get("home") or "").strip()
     url = radarr.clean_url(params.get("url"))
+    if params.get("source") == "kodi":
+        if not url:
+            raise ValueError("Enter your Kodi address.")
+        user = (params.get("user") or "").strip()
+        password = params.get("key") or config.stored_kodi_key(url, user)
+        movies, notes = kodi.movies_with_files(url, user, password)
+        if params.get("remember"):
+            config.save(url, home_text, password, "kodi", user)
+        return url, movies, home_text, notes
     key = (params.get("key") or "").strip() or config.stored_key(url)
     if not url or not key:
         raise ValueError("Enter your Radarr address and API key.")
-    library_movies = radarr.movies_with_files(url, key)
-    home_text = (params.get("home") or "").strip()
+    movies = radarr.movies_with_files(url, key)
     if params.get("remember"):
         config.save(url, home_text, key)
-    return url, library_movies, home_text
+    return url, movies, home_text, []
 
 
 def search(params):
-    """Read the Radarr library, match it to the available tracks and return the result rows for the page."""
-    url, library_movies, home_text = radarr_library(params)
+    """Read the library (Radarr or Kodi), match it to the available tracks and return the result rows for the page."""
+    url, library_movies, home_text, notes = read_library(params)
 
     home, warning, owned = None, "", None
     if home_text or params.get("exclude"):
@@ -79,9 +89,10 @@ def search(params):
         movies[ident] = {"title": movie["title"], "year": movie.get("year"), "video": video, "tracks": hits,
                          "radarr_id": movie.get("id")}
         rows.append({"id": ident, "title": f"{movie['title']} ({movie.get('year')})", "status": status,
-                     "link": f"{url}/movie/{movie.get('titleSlug') or movie.get('tmdbId')}", "tracks": hits})
+                     "link": "" if params.get("source") == "kodi" else f"{url}/movie/{movie.get('titleSlug') or movie.get('tmdbId')}",
+                     "tracks": hits})
     return {"rows": rows, "total": len(library_movies), "excluded": len(library_movies) - len(rows),
-            "tracks": len(track_list), "origin": origin, "warning": warning, "timeouts": downloads.TIMEOUT}
+            "tracks": len(track_list), "origin": origin, "warning": warning, "notice": " ".join(notes), "timeouts": downloads.TIMEOUT}
 
 
 def setup(params):
@@ -249,7 +260,7 @@ def empty_import(params):
 
 def upgrades_check(params):
     """Find tracks whose movie file has been renamed since the track was imported."""
-    url, library_movies, home_text = radarr_library(params)
+    url, library_movies, home_text, notes = read_library(params)
     home = library.find_home(home_text)
     if not (home / "windtracks").is_dir():
         raise ValueError("The windtracks folder does not exist yet. Click Check folder.")

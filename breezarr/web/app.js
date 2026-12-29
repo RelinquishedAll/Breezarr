@@ -95,12 +95,43 @@ async function busy(work, messageId = "msg") {
 
 // ---- settings ----------------------------------------------------------------
 
-function showSettings(saved) {
-  showAddress(saved.url);
-  $("home").value = saved.home;
+let savedSettings = {};   // what the server knows (never includes a key)
+
+const SOURCES = {
+  radarr: { address: "Radarr address", placeholder: "127.0.0.1:7878", secret: "API key",
+    addressTip: "Network address of your Radarr instance. Format: 127.0.0.1:7878",
+    secretTip: "Your Radarr API key, used to read your movie library. Found in Radarr under Settings > General > Security. More info in the Readme." },
+  kodi: { address: "Kodi address", placeholder: "127.0.0.1:8080", secret: "Password (if set)",
+    addressTip: "Network address of Kodi's web server. Format: 127.0.0.1:8080. In Kodi, switch on Allow remote control via HTTP in the Services settings. This is the same setting HTFanControl uses. Kodi can run on another device.",
+    secretTip: "The password of Kodi's web server, if you set one. It is sent to Kodi without encryption, so only use it on your home network." },
+};
+
+// Show the labels and saved values that belong to the chosen library source.
+function applySource() {
+  const kodi = $("source").value === "kodi", text = SOURCES[$("source").value];
+  $("urlLabel").textContent = text.address;
+  $("url").placeholder = text.placeholder;
+  $("urlTip").dataset.tip = text.addressTip;
+  $("keyLabel").textContent = text.secret;
+  $("keyTip").dataset.tip = text.secretTip;
+  $("userRow").hidden = !kodi;
+  showAddress((kodi ? savedSettings.kodi_url : savedSettings.url) || "");
+  $("user").value = kodi ? savedSettings.kodi_user || "" : "";
   $("key").value = "";
-  $("key").placeholder = saved.has_key ? "Saved. Leave empty to keep using it" : "";
+  $("key").placeholder = (kodi ? savedSettings.kodi_has_key : savedSettings.has_key) ? "Saved. Leave empty to keep using it" : "";
 }
+$("source").onchange = applySource;
+
+function showSettings(saved) {
+  savedSettings = saved;
+  $("source").value = saved.source || "radarr";
+  $("home").value = saved.home;
+  applySource();
+}
+
+// What the server needs to reach the library.
+const connection = () => ({ source: $("source").value, url: radarrUrl(), user: $("user").value, key: $("key").value,
+                            remember: $("remember").checked });
 
 async function checkFolder() {
   let info = await api("/setup");
@@ -294,13 +325,10 @@ $("go").onclick = () => busy(async () => {
   data = null; draw();
   $("all").checked = false;
   $("msg").textContent = "Searching...";
-  data = await api("/search", {
-    url: radarrUrl(), key: $("key").value,
-    exclude: $("exclude").checked, remember: $("remember").checked,
-  });
+  data = await api("/search", Object.assign(connection(), { exclude: $("exclude").checked }));
   if ($("remember").checked) showSettings(await api("/settings"));
   $("msg").textContent = data.total + " movies with files, " + data.excluded + " excluded as owned. " +
-    data.tracks + " tracks from " + data.origin + ". " + data.warning;
+    data.tracks + " tracks from " + data.origin + ". " + data.warning + " " + data.notice;
   draw();
 });
 $("showClose").onchange = draw;
@@ -530,7 +558,7 @@ function updateUpgradeCount() {
 
 async function checkUpgrades(messages = []) {
   log("upgradeLog", ["Checking..."]);
-  const reply = await api("/upgrades", { url: radarrUrl(), key: $("key").value, remember: $("remember").checked });
+  const reply = await api("/upgrades", connection());
   upgraded = reply.items.map(item => ({ ...item, on: !item.guess && !item.clash }));
   $("upgrades").textContent = "";
   $("upActions").hidden = $("upBar").hidden = !upgraded.length;

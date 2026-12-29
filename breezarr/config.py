@@ -79,9 +79,16 @@ def load():
         return {}
 
 
-def save(url, home, key):
-    """Save the Radarr address, HTFanControl folder and sealed key in a private file."""
-    write_private(data_dir() / "settings.json", json.dumps({"url": url, "home": home, "key": _seal(key)}))
+def save(url, home, key, source="radarr", user=""):
+    """Save the address, HTFanControl folder and sealed key (Kodi: also the user name) in a private file.
+    Radarr and Kodi are kept apart, so switching between them never sends one's key to the other."""
+    saved = load()
+    saved["home"], saved["source"] = home, source
+    if source == "kodi":
+        saved["kodi"] = {"url": url, "user": user, "key": _seal(key)}
+    else:
+        saved["url"], saved["key"] = url, _seal(key)
+    write_private(data_dir() / "settings.json", json.dumps(saved))
 
 
 def forget():
@@ -92,9 +99,12 @@ def forget():
 def public_settings():
     """What the page is allowed to know: everything except the key itself."""
     saved = load()
-    return {"url": saved.get("url") or os.environ.get("RADARR_URL", ""),
+    kodi = saved.get("kodi") or {}
+    return {"source": saved.get("source") or "radarr",
+            "url": saved.get("url") or os.environ.get("RADARR_URL", ""),
             "home": saved.get("home") or os.environ.get("HTFC_DIR", ""),
-            "has_key": bool(saved.get("key") or os.environ.get("RADARR_API_KEY"))}
+            "has_key": bool(saved.get("key") or os.environ.get("RADARR_API_KEY")),
+            "kodi_url": kodi.get("url", ""), "kodi_user": kodi.get("user", ""), "kodi_has_key": bool(kodi.get("key"))}
 
 
 def stored_key(url):
@@ -107,4 +117,12 @@ def stored_key(url):
         return _unseal(saved["key"])
     if url == os.environ.get("RADARR_URL", "").rstrip("/"):
         return os.environ.get("RADARR_API_KEY", "")
+    return ""
+
+
+def stored_kodi_key(url, user):
+    """The saved Kodi password, but only for the address and user name it was saved with."""
+    kodi = load().get("kodi") or {}
+    if kodi.get("key") and kodi.get("url") == url and kodi.get("user", "") == user:
+        return _unseal(kodi["key"])
     return ""
