@@ -621,12 +621,18 @@ async function checkUpgrades(messages = []) {
   updateUpgradeCount();
   const summary = upgraded.length
     ? upgraded.length + " track(s) no longer match their movie file."
-    : "All " + reply.checked + " tracks match their movie files.";
+    : reply.unmatched.length || reply.parts.length
+      ? (reply.checked - reply.unmatched.length - reply.parts.length) + " of " + reply.checked + " tracks match their movie files."
+      : "All " + reply.checked + " tracks match their movie files.";
+  const unmatched = reply.unmatched.length
+    ? ["", reply.unmatched.length + " track" + (reply.unmatched.length === 1 ? " has" : "s have") + " no movie in your library: " + reply.unmatched.join("; "),
+       "Maybe a movie you no longer have, or an older release that was replaced. Delete them from the windtracks folder if you do not need them."]
+    : [];
   const parts = reply.parts.length
     ? ["", "Left alone: " + reply.parts.join("; "),
        "These are parts of a movie that was split in two. HTFanControl plays one track per movie file, so a part cannot be renamed to a single movie file."]
     : [];
-  log("upgradeLog", [...messages, summary, ...(reply.warning ? [reply.warning] : []), ...parts]);
+  log("upgradeLog", [...messages, summary, ...(reply.warning ? [reply.warning] : []), ...unmatched, ...parts]);
 }
 
 $("upAll").onclick = () => {

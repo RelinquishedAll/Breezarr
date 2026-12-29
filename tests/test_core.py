@@ -308,6 +308,19 @@ class HandRenamedTracks(unittest.TestCase):
         self.assertEqual(library.sync_index(home, library_movies=[movie]), "")
         self.assertEqual(library.read_index(home / "windtracks")[0]["radarr_id"], "7")
 
+    def test_tracks_that_belong_to_no_movie_are_reported(self):
+        home = Path(tempfile.mkdtemp())
+        library.create_folders(home)
+        movie = lambda i, name: {"id": i, "title": name.split(" (")[0], "year": int(name.split("(")[1][:4]), "hasFile": True, "videoName": name}
+        movies = [movie(1, "Alien (1979) 2160p"), movie(2, "Heat (1995) 2160p"), movie(3, "Jaws (1975) 2160p")]
+        for name in ("Alien (1979) 2160p.txt", "Heat (1995) 2160p.zip", "Fargo (1996) HMAX.zip", "Fargo (1996) Remux.txt",
+                     "Jaws (1975) 720p.txt"):
+            (home / "windtracks" / name).write_bytes(TRACK)
+        library.sync_index(home, library_movies=movies)
+        found = upgrades.find(home, movies)
+        self.assertEqual([f["file"] for f in found], ["Jaws (1975) 720p.txt"])      # will be renamed: not an orphan
+        self.assertEqual(upgrades.without_movie(home, movies, found), ["Fargo (1996) HMAX.zip", "Fargo (1996) Remux.txt"])
+
     def test_two_movies_never_share_a_guess(self):
         home = Path(tempfile.mkdtemp())
         library.create_folders(home)

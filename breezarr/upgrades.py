@@ -28,6 +28,18 @@ def split_parts(home):
     return [row["file"] for row in library.read_index(folder) if row["file"] in present and _is_part(row)]
 
 
+def without_movie(home, library_movies, found):
+    """Tracks in windtracks that belong to no movie in the library.
+
+    These are not named like any movie file, would not be renamed by find(), and are not parts of a split
+    movie. Typical: a track for a movie you no longer have, or for a release that was replaced.
+    """
+    folder = home / "windtracks"
+    names = {video_name(m).lower() for m in library_movies if video_name(m)}
+    skip = {item["file"] for item in found} | set(split_parts(home))
+    return sorted(f.name for f in library.track_files(folder) if f.stem.lower() not in names and f.name not in skip)
+
+
 def find(home, library_movies):
     """List the tracks whose name no longer matches their movie's current file.
 

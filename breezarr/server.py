@@ -323,11 +323,13 @@ def upgrades_check(params):
         raise ValueError("The windtracks folder does not exist yet. Click Check folder.")
     warning = library.sync_index(home, library_movies=library_movies)
     renames.clear()
-    items = []
-    for number, item in enumerate(upgrades.find(home, library_movies)):
+    items, found = [], upgrades.find(home, library_movies)
+    for number, item in enumerate(found):
         renames[str(number)] = item
         items.append(dict(item, id=str(number)))
-    return {"items": items, "parts": upgrades.split_parts(home), "warning": warning, "checked": len(library.track_files(home / "windtracks"))}
+    return {"items": items, "parts": upgrades.split_parts(home), "warning": warning,
+            "unmatched": upgrades.without_movie(home, library_movies, found),
+            "checked": len(library.track_files(home / "windtracks"))}
 
 
 def upgrades_rename(params):

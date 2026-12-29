@@ -80,16 +80,6 @@
 <p id="logBar" hidden><button id="showLog">Logs</button></p>
 <pre id="importLog" hidden></pre>
 
-<div id="kodiTags" hidden>
-<h2>Kodi tags</h2>
-<div><label for="tagName">Tag name</label>
-  <button class="info" data-tip="The Kodi tag to give movies that have a wind track. In Kodi you can then filter by it, for example in a smart playlist (rule: Tag is this name), to make a collection of movies with wind effects.">i</button></div>
-<input id="tagName" value="Wind track" maxlength="64">
-<p><button id="tagMovies">Tag movies in Kodi</button>
-  <button class="info" data-tip="Add the tag to every Kodi movie that has a wind track in your windtracks folder, and remove it from movies that no longer have one. Only this tag is changed; your other tags stay. This changes your Kodi library, so you are asked to confirm first.">i</button></p>
-<p id="tagMsg"></p>
-</div>
-
 <h2>Upgraded files</h2>
 <p><button id="upCheck">Check for upgraded files</button>
   <button class="info" data-tip="Compare the tracks in your windtracks folder with the movie filenames in Radarr now. If Radarr upgraded a movie and its filename changed, the track no longer matches and HTFanControl will not play it. This offers to rename it. Uses the library address and login above.">i</button></p>
@@ -100,6 +90,16 @@
   <button id="upRemove" hidden>Remove selected</button>
   <button class="info" id="upRemoveTip" hidden data-tip="Delete the ticked leftover tracks: old tracks that no longer match their movie, where a track with the new name already exists. You are asked to confirm first.">i</button></p>
 <pre id="upgradeLog"></pre>
+
+<div id="kodiTags" hidden>
+<h2>Kodi tags</h2>
+<div><label for="tagName">Tag name</label>
+  <button class="info" data-tip="The Kodi tag to give movies that have a wind track. In Kodi you can then filter by it, for example in a smart playlist (rule: Tag is this name), to make a collection of movies with wind effects.">i</button></div>
+<input id="tagName" value="Wind track" maxlength="64">
+<p><button id="tagMovies">Tag movies in Kodi</button>
+  <button class="info" data-tip="Add the tag to every Kodi movie that has a wind track in your windtracks folder, and remove it from movies that no longer have one. Only this tag is changed; your other tags stay. This changes your Kodi library, so you are asked to confirm first.">i</button></p>
+<p id="tagMsg"></p>
+</div>
 
 <div id="tip" role="tooltip" hidden></div>
 <script src="/app.js"></script>
