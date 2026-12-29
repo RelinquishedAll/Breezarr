@@ -1,6 +1,6 @@
 # Breezarr
 
-> **Beta (0.10.0).** Works for me, not tested by anyone else yet. Be the first? Please report problems (see [Known limitations and feedback](#known-limitations-and-feedback)).
+> **Beta (0.10.1).** Works for me, not tested by anyone else yet. Be the first? Please report problems (see [Known limitations and feedback](#known-limitations-and-feedback)).
 
 Finds [HTFanControl](https://github.com/nicko88/HTFanControl) wind-tracks for the
 movies in your Radarr library, then renames and imports them.
