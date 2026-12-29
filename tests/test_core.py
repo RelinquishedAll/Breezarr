@@ -314,6 +314,26 @@ class HandRenamedTracks(unittest.TestCase):
         self.assertEqual(upgrades.find(home, movies), [])        # ambiguous: left alone
 
 
+class RemoveLeftovers(unittest.TestCase):
+    def test_only_a_leftover_with_an_existing_twin_can_be_removed(self):
+        home = Path(tempfile.mkdtemp())
+        (home / "HTFanControl.exe").write_bytes(b"")
+        library.create_folders(home)
+        folder = home / "windtracks"
+        for name in ("Alien 1080p.txt", "Alien 2160p.txt", "Jaws 1080p.txt", "Heat 1080p.txt"):
+            (folder / name).write_bytes(TRACK)
+        server.renames.clear()
+        server.renames.update({
+            "0": {"file": "Alien 1080p.txt", "new": "Alien 2160p.txt", "clash": True},    # twin exists: leftover
+            "1": {"file": "Jaws 1080p.txt", "new": "Jaws 2160p.txt", "clash": False},     # would just be renamed
+            "2": {"file": "Heat 1080p.txt", "new": "Heat 2160p.txt", "clash": True}})     # clash with another rename, no twin yet
+        reply = server.upgrades_remove({"home": str(home), "ids": ["0", "1", "2"]})
+        self.assertEqual(sorted(f.name for f in folder.iterdir() if f.suffix == ".txt"),
+                         ["Alien 2160p.txt", "Heat 1080p.txt", "Jaws 1080p.txt"])
+        self.assertEqual(sum(m.startswith("Removed") for m in reply["messages"]), 1)
+        self.assertEqual(sum(m.startswith("SKIPPED") for m in reply["messages"]), 2)
+
+
 class Security(unittest.TestCase):
     def test_key_is_tied_to_its_address(self):
         config.save("http://radarr:7878", "", "secret")

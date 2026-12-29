@@ -276,7 +276,8 @@ def upgrades_rename(params):
 
 
 def upgrades_remove(params):
-    """Delete the ticked tracks from windtracks. Names come from our last check, never from the page.
+    """Delete leftover tracks: old tracks whose renamed twin already exists in windtracks.
+    Names come from our last check, never from the page; nothing else can be deleted here.
     The page asks for confirmation first."""
     home = library.find_home(params.get("home"))
     folder = home / "windtracks"
@@ -284,6 +285,9 @@ def upgrades_remove(params):
     for ident in params.get("ids", []):
         item = renames.pop(str(ident), None)
         if not item:
+            continue
+        if not item["clash"] or not (folder / item["new"]).is_file():
+            messages.append(f"SKIPPED: {item['file']}: there is no track with the new name, so it is not a leftover")
             continue
         try:
             (folder / item["file"]).unlink()

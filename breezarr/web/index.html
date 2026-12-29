@@ -80,8 +80,8 @@
 <div id="upgrades"></div>
 <p id="upActions" hidden><button id="upRename">Rename selected</button>
   <button class="info" data-tip="Rename the ticked tracks to the movie's new filename. A new release can have a different cut or runtime, so check it is still the right track. Tracks matched only by title and year are not ticked for you.">i</button>
-  <button id="upRemove">Remove selected</button>
-  <button class="info" data-tip="Delete the ticked tracks from your windtracks folder, for example tracks you no longer need. You are asked to confirm first.">i</button></p>
+  <button id="upRemove" hidden>Remove selected</button>
+  <button class="info" id="upRemoveTip" hidden data-tip="Delete the ticked leftover tracks: old tracks that no longer match their movie, where a track with the new name already exists. You are asked to confirm first.">i</button></p>
 <pre id="upgradeLog"></pre>
 
 <div id="tip" role="tooltip" hidden></div>

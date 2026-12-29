@@ -52,7 +52,7 @@ A page opens at http://127.0.0.1:8765. Add `--no-browser` to only start the serv
    - **Lite import** keeps only the wind track from zips. If a `.txt` already exists for the movie, a lite zip is skipped.
    - The result lists what was **Imported** and what was **Skipped**, with the reason. **Logs** shows the full detail.
 
-On close (orange) matches the words in red are what differs from your movie, such as a wrong year or an edition.
+Close (orange) matches list each movie once, with a row per candidate track underneath. Tick at most one track per movie; with nothing ticked, Download All uses the first usable track (never one part of a split movie). The words in red are what differs from your movie, such as a wrong year or an edition, and the Note column says why it is uncertain.
 
 | Colour | Meaning |
 |---|---|
@@ -72,7 +72,7 @@ to compare your `windtracks` folder with Radarr's current filenames and rename w
 - A track you renamed by hand still keeps its link if the name contains Radarr's `{imdb-…}` or `{tmdb-…}` tag.
 - Other tracks you added by hand are matched by title and year only. These are **not** ticked: a new release can have a different cut or runtime, so check it is still the right track.
 - A track is never renamed over another file.
-- **Remove selected** deletes the ticked tracks from `windtracks` (after a confirmation), for example outdated ones you no longer need.
+- When the renamed track already exists (say you imported the new release's track yourself), the old one is a leftover. Tick it and use **Remove selected** to delete it (after a confirmation). Only such leftovers can be removed this way.
 - Tracks that are one part of a movie cut in two (for example *The Lord of the Rings* parts 1 and 2) are listed as "left alone" and never renamed. HTFanControl loads one track per movie file, so a part cannot stand in for a single-file movie. Use a whole-movie track for those films.
 
 The same check runs without the page, for example from Windows Task Scheduler:

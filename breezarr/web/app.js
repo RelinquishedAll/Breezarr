@@ -127,17 +127,21 @@ $("forget").onclick = () => busy(async () => {
 const MANUAL_TIP = "Additional Fingerprints files only needed when using Audio sync.";
 
 // Which track, and which of its two files, an automatic download would use.
+// A close match uses the track that was ticked, otherwise the first usable one. Parts of a
+// split movie are never chosen for you, since HTFanControl cannot play them for one movie file.
 function pickTrack(row) {
+  const order = row.pick >= 0 ? [row.pick] : row.tracks.map((t, i) => i).filter(i => !row.tracks[i].split);
   if ($("preferFp").checked) {
-    const i = row.tracks.findIndex(t => t.app_file);
-    if (i >= 0) return { track: i, app: true };
+    const i = order.find(n => row.tracks[n].app_file);
+    if (i !== undefined) return { track: i, app: true };
   }
-  const j = row.tracks.findIndex(t => t.file);
-  return j >= 0 ? { track: j, app: false } : null;
+  const j = order.find(n => row.tracks[n].file);
+  return j !== undefined ? { track: j, app: false } : null;
 }
 const downloadable = row => row.status !== "none" && !!pickTrack(row);
 // Ticked rows count only while their group is on screen (hidden close matches are not downloaded).
-const chosen = row => row.sel && (row.status === "found" || $("showClose").checked);
+// A found match is ticked as a movie; a close match by the one track ticked for it.
+const chosen = row => row.status === "found" ? !!row.sel : row.status === "close" && $("showClose").checked && row.pick >= 0;
 
 // A header cell with the "i" button that explains the manual download column.
 function manualHeader(parent) {
@@ -204,6 +208,41 @@ function drawRow(row, table) {
   });
 }
 
+// A close match: one row for the movie, then one row per candidate track, each with its own tickbox.
+// Only one track can be ticked per movie. Titles start in the same place so differences stand out.
+function drawCloseRow(row, table) {
+  const top = el("tr", "", table);
+  top.className = "movie";
+  const spacer = el("input", "", el("td", "", top));
+  spacer.type = "checkbox"; spacer.disabled = true;
+  spacer.setAttribute("aria-hidden", "true");
+  const movie = el("td", "", top);
+  movie.colSpan = 4;
+  link(row.title, row.link, movie);
+  const boxes = [];
+  row.tracks.forEach((t, i) => {
+    const tr = el("tr", "", table);
+    tr.className = "close";
+    const box = el("input", "", el("td", "", tr));
+    box.type = "checkbox";
+    box.checked = row.pick === i;
+    box.disabled = !(t.file || (t.app_file && $("preferFp").checked));
+    box.setAttribute("aria-label", "Download " + t.label + " for " + row.title);
+    box.onchange = () => {
+      row.pick = box.checked ? i : -1;
+      boxes.forEach((other, j) => { if (j !== i) other.checked = false; });
+    };
+    boxes.push(box);
+    const cell = el("td", "", tr);
+    cell.className = "title";
+    const title = /^https?:\/\//.test(t.url || "") ? Object.assign(el("a", "", cell), { href: t.url, target: "_blank", rel: "noreferrer" }) : el("span", "", cell);
+    marked(t.label, t.marks, title);
+    el("td", t.source || "", tr);
+    el("td", t.reason || "", tr).className = "note";
+    manualButtons(t, el("td", "", tr));
+  });
+}
+
 function groupButtons(rows, table) {
   const tr = el("tr", "", table);
   tr.className = "groupend";
@@ -218,15 +257,23 @@ function draw() {
   $("out").textContent = "";
   $("actions").hidden = !data;
   if (!data) return;
-  data.rows.forEach(r => { if (!downloadable(r)) r.sel = false; });
-  const table = el("table", "", $("out"));
-  table.className = "results";
-  const head = el("tr", "", table);
-  ["Download", "Movies", "Wind Track", "Author"].forEach(name => el("th", name, head));
-  manualHeader(head);
+  data.rows.forEach(r => {
+    if (!downloadable(r)) r.sel = false;
+    if (r.status === "close" && r.pick >= 0 && !downloadable(r)) r.pick = -1;
+  });
+  // Found and No Matches share the layout of one movie per row; Close Matches has its own table.
   for (const [status, name] of GROUPS) {
     if (status === "close" && !$("showClose").checked) continue;
     const rows = data.rows.filter(r => r.status === status);
+    const table = el("table", "", $("out"));
+    table.className = "results " + status;
+    const heading = status === "close" ? ["Download", "Movie / Wind Track", "Author", "Note"] : ["Download", "Movies", "Wind Track", "Author"];
+    const columns = () => {
+      const head = el("tr", "", table);
+      heading.forEach(text => el("th", text, head));
+      manualHeader(head);
+    };
+    if (status === "found") columns();
     const group = el("tr", "", table);
     group.className = "group";
     const title = el("th", "", group);
@@ -237,7 +284,8 @@ function draw() {
     toggle.onclick = () => { collapsed[status] = !collapsed[status]; draw(); };
     title.append(name + " (" + rows.length + ")");
     if (collapsed[status]) continue;
-    rows.forEach(r => drawRow(r, table));
+    if (status === "close" && rows.length) columns();
+    rows.forEach(r => status === "close" ? drawCloseRow(r, table) : drawRow(r, table));
     if (status !== "none" && rows.length) groupButtons(rows, table);
   }
 }
@@ -473,7 +521,9 @@ function nameCell(tr, tag, parts, mark) {
 function updateUpgradeCount() {
   const usable = upgraded.filter(u => !u.clash);
   const chosen = usable.filter(u => u.on).length;
-  $("upCount").textContent = chosen + " of " + usable.length + " selected";
+  const leftovers = upgraded.filter(u => u.clash && u.on).length;
+  $("upCount").textContent = chosen + " of " + usable.length + " selected" +
+    (upgraded.some(u => u.clash) ? ", " + leftovers + " leftover to remove" : "");
   $("upAll").textContent = usable.length && chosen === usable.length ? "Select none" : "Select all";
 }
 
@@ -483,6 +533,7 @@ async function checkUpgrades(messages = []) {
   upgraded = reply.items.map(item => ({ ...item, on: !item.guess && !item.clash }));
   $("upgrades").textContent = "";
   $("upActions").hidden = $("upBar").hidden = !upgraded.length;
+  $("upRemove").hidden = $("upRemoveTip").hidden = !upgraded.some(u => u.clash);
   const table = el("table", "", $("upgrades"));
   table.className = "renames";
   for (const item of upgraded) {
@@ -492,14 +543,14 @@ async function checkUpgrades(messages = []) {
     const cell = el("td", "", top);
     cell.className = "c"; cell.rowSpan = 2;
     const box = el("input", "", cell);
-    box.type = "checkbox"; box.checked = item.on; box.disabled = item.clash;
-    box.setAttribute("aria-label", "Rename " + item.file);
+    box.type = "checkbox"; box.checked = item.on;
+    box.setAttribute("aria-label", (item.clash ? "Remove " : "Rename ") + item.file);
     box.onchange = () => { item.on = box.checked; updateUpgradeCount(); };
     item.box = box;
     nameCell(top, "now", oldParts, "old");
     const target = nameCell(bottom, "to", newParts, "new");
     if (item.guess) el("small", "Matched by title and year only: check it is the same cut.", target);
-    if (item.clash) el("small", "A track with the new name already exists, so it is left alone.", target);
+    if (item.clash) el("small", "A track with the new name already exists, so this one is left over. Tick it to remove it with Remove selected.", target);
   }
   updateUpgradeCount();
   const summary = upgraded.length
@@ -528,10 +579,10 @@ $("upRename").onclick = () => busy(async () => {
 }, "upgradeLog");
 
 $("upRemove").onclick = () => busy(async () => {
-  const chosen = upgraded.filter(u => u.on && !u.clash);
-  if (!chosen.length) return log("upgradeLog", ["Nothing selected."]);
-  if (!confirm("Delete " + chosen.length + " track" + (chosen.length === 1 ? "" : "s") +
-               " from your windtracks folder? This cannot be undone.")) return;
+  const chosen = upgraded.filter(u => u.on && u.clash);
+  if (!chosen.length) return log("upgradeLog", ["Nothing selected. Tick the leftover tracks first."]);
+  if (!confirm("Delete " + chosen.length + " leftover track" + (chosen.length === 1 ? "" : "s") +
+               " from your windtracks folder? A track with the new name already exists for each. This cannot be undone.")) return;
   const reply = await api("/remove", { ids: chosen.map(u => u.id) });
   await checkUpgrades(reply.messages);
 }, "upgradeLog");
