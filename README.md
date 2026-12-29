@@ -1,8 +1,8 @@
 # Breezarr
 
-> **Beta (0.9.0).** It works for its author, but it is new. Please report problems (see [Known limitations and feedback](#known-limitations-and-feedback)).
+> **Beta (0.9.0).** Works for me, not tested by anyone else yet. Be the first? Please report problems (see [Known limitations and feedback](#known-limitations-and-feedback)).
 
-Finds [HTFanControl](https://github.com/nicko88/HTFanControl) wind tracks for the
+Finds [HTFanControl](https://github.com/nicko88/HTFanControl) wind-tracks for the
 movies in your Radarr library, then renames and imports them.
 
 The track list comes from [Wind Track Finder](https://sreenathkc.github.io/avs-windtracks/)
@@ -12,10 +12,38 @@ too (checked at most once a day). **app file** links open in your browser.
 All credit for the tracks goes to their authors on
 [AVS Forum](https://www.avsforum.com/threads/4d-theater-wind-effect-diy-home-theater-project.3152346/).
 
+This was entirely coded using AI, directing it as best I could, because I really wanted this program to exist (and I wouldn't have managed to make this without it). Hopefully its of use to the amazing members of this niche home theatre community!    
+
+## Link your Radarr library, and let Breezarr search for matching wind-tracks
+<img width="1702" height="1005" alt="Breezar_Found_Matches_Screenshot" src="https://github.com/user-attachments/assets/e6d87afc-a3ba-42c5-951e-21aedb6b04c0" />
+Select some or all, with or without audio fingerprints, to queue up for download.   
+
+## Review matches that need attention
+<img width="1660" height="831" alt="Breezarr_Close_Matches_Screenshots" src="https://github.com/user-attachments/assets/dee2ae9b-934f-466f-8cb5-6fa346d40d67" />
+Be it slight title mismatches or conflicting versions.
+
+## Your selection gets downloaded
+<img width="1702" height="657" alt="Breezarr_Downloads_Screenshot" src="https://github.com/user-attachments/assets/381f122d-1db5-45f3-81c8-5b904a0fa675" />
+Or do so manually with ease at the click of a button
+
+## Process and import the wind-tracks
+<img width="1669" height="953" alt="Breezarr_Import_and_Renaming_Screenshot" src="https://github.com/user-attachments/assets/d0acc95e-a5a1-4d95-8777-ef5c59c5599b" />
+Breezarr can rename wind-tracks to match your movie filenames upon import,
+so HTFanControl knows which track to load.
+
+## Even when filenames change, Breezarr keeps track
+<img width="1657" height="602" alt="Breezarr_Upgraded_Files_Screenshot" src="https://github.com/user-attachments/assets/175ea057-c74b-4920-aefb-589d2188ccdc" />
+Radarr changing a movie to a different quality profile can break wind-track links.
+Breezarr helps managing your wind-tracks so they keep working with dynamic libraries.
+
+
+Feature requests? Bug reports? Takedown requests? Just open an issue on GitHub and I'll get back to you.
+
+
 ## What it does and doesn't do
 
 - It matches your Radarr library to the tracks listed, and renames and imports tracks you have downloaded into HTFanControl's `windtracks` folder.
-- It does not include any wind tracks. They belong to their authors.
+- It does not come packed with wind tracks.
 - It does not get around AVS Forum's block on automated downloads. If AVS refuses, it stops and you download by hand.
 - It does not bulk-download tracks or repeatedly poll anyone's servers. Downloads run one at a time, only for the movies you ticked, and stop at the first refusal from a site.
 - It only talks to Radarr (your address), the Wind Track Finder page, HTFanControl's track list, avsforum.com links, and, only when you tick **Prefer Fingerprint**, the HTFanControl app's files on Google Drive (with a pause between files). Your API key stays on your computer.
@@ -23,8 +51,7 @@ All credit for the tracks goes to their authors on
 ## Tested on
 
 Automated tests and a scripted browser run cover the matching, import, rename, upgrade check,
-the download list and the security checks, using a pretend Radarr. The author has used it by
-hand with a real Radarr on Windows. Not yet tried by anyone else: Linux and macOS, other
+the download list and the security checks, using a pretend Radarr. I've tested as many cases by hand as I could think of with a real instance of Radarr, running Breezarr on Windows. Not yet tried by anyone else: Linux and macOS, other
 Radarr versions, and automatic downloads from AVS Forum and Google Drive (AVS currently refuses them).
 
 ## Requirements
@@ -84,7 +111,7 @@ It uses your saved settings (tick **Remember** once), or `RADARR_URL`, `RADARR_A
 `HTFC_DIR`. On Windows the saved key can only be read by the same Windows account, so schedule
 the task as yourself. It also answers Radarr's "Test" button, so it can be used as a Radarr custom script
 (Settings > Connect > Custom Script, on Import and Upgrade) through a small `.bat` or `.sh` that runs the line above.
-That route has not been tested with a real Radarr yet.
+That route has not been tested with a real Radarr instance yet.
 
 ## Lite import
 
