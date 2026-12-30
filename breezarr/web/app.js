@@ -25,6 +25,9 @@ function el(tag, text, parent) {
 
 function link(text, url, parent) {
   if (!/^https?:\/\//.test(url)) return el("span", text, parent);
+  // Breezarr may run on another device than your browser. If Radarr is "127.0.0.1" for Breezarr, that is
+  // the device Breezarr runs on, so point your browser at the address it used to reach Breezarr.
+  if (savedSettings.remote) url = url.replace(/^(https?:\/\/)(127\.0\.0\.1|localhost)(?=[:\/]|$)/i, "$1" + location.hostname);
   const a = el("a", text, parent);
   a.href = url; a.target = "_blank"; a.rel = "noreferrer";
   return a;
@@ -40,16 +43,29 @@ function tick(text, checked, parent, onchange) {
   return box;
 }
 
-async function api(path, body = {}) {
+// One request to the server. A refusal comes back as an Error carrying the server's own explanation.
+async function send(path, options) {
+  const response = await fetch(path, options);
+  let json = {};
+  try { json = await response.json(); } catch (e) { /* an empty or odd body: the status says enough */ }
+  if (response.status === 401) {          // signed out (the session ended, or the password was changed)
+    setTimeout(() => location.reload(), 2000);
+    const ended = new Error("Your session has ended. Reloading so you can sign in again...");
+    ended.signin = true;
+    throw ended;
+  }
+  if (!response.ok) throw new Error(json.error || "The request failed (" + response.status + ").");
+  return json;
+}
+
+async function api(path, body = {}, signal = undefined) {
   const all = { home: $("home").value, ...body };
-  const response = await fetch(path, {
+  return send(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Token": token },
     body: JSON.stringify(all),
+    signal,                      // lets Cancel stop waiting for the reply
   });
-  const json = await response.json();
-  if (!response.ok) throw new Error(json.error);
-  return json;
 }
 
 // Download and import messages each appear next to their own buttons.
@@ -86,7 +102,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") { $("tip").h
 
 // Disable buttons while working, so an action cannot be started twice.
 async function busy(work, messageId = "msg") {
-  const buttons = [...document.querySelectorAll("button:not(#cancel):not(.info)")];
+  const buttons = [...document.querySelectorAll("button:not(#cancel):not(#cancelTest):not(.info)")];
   buttons.forEach(b => b.disabled = true);
   try { await work(); }
   catch (e) { $(messageId).textContent = e.message; }
@@ -106,9 +122,15 @@ const SOURCES = {
     secretTip: "The password of Kodi's web server, if you set one. It is sent to Kodi without encryption, so only use it on your home network." },
 };
 
+// What you typed for the source you are NOT looking at (address, SSL, user, key), so switching to the other
+// source and back loses nothing. The one on screen is not kept here, it is in the fields.
+const drafts = {};
+let shownSource = "radarr";
+
 // Show the labels and saved values that belong to the chosen library source.
 function applySource() {
   const kodi = $("source").value === "kodi", text = SOURCES[$("source").value];
+  shownSource = $("source").value;
   $("urlLabel").textContent = text.address;
   $("url").placeholder = text.placeholder;
   $("urlTip").dataset.tip = text.addressTip;
@@ -120,8 +142,20 @@ function applySource() {
   $("user").value = kodi ? savedSettings.kodi_user || "" : "";
   $("key").value = "";
   $("key").placeholder = (kodi ? savedSettings.kodi_has_key : savedSettings.has_key) ? "Saved. Leave empty to keep using it" : "";
+  const draft = drafts[shownSource];
+  if (draft) {
+    $("url").value = draft.url;
+    $("ssl").checked = draft.ssl;
+    $("user").value = draft.user;
+    $("key").value = draft.key;
+    delete drafts[shownSource];     // now on screen, where it can be edited further. The other source keeps its own
+  }
 }
-$("source").onchange = () => { applySource(); $("connMsg").textContent = ""; };
+$("source").onchange = () => {
+  drafts[shownSource] = { url: $("url").value, ssl: $("ssl").checked, user: $("user").value, key: $("key").value };
+  applySource();
+  $("connMsg").textContent = "";
+};
 $("url").addEventListener("input", () => { $("connMsg").textContent = ""; });
 
 $("tagMovies").onclick = () => busy(async () => {
@@ -143,25 +177,68 @@ $("tagMovies").onclick = () => busy(async () => {
     : "Done: tagged " + done.add + ", removed from " + done.remove + ".";
 }, "tagMsg");
 
+let testing = null;     // the connection test that is running, so Cancel can stop waiting for it
+
 $("testConn").onclick = () => busy(async () => {
   const note = $("connMsg");
   note.className = "";
   note.textContent = "Testing...";
+  testing = new AbortController();
+  $("cancelTest").hidden = false;
   try {
-    await api("/test", connection());
+    await api("/test", connection(), testing.signal);
     note.textContent = "Connection Successful \u2714";
     note.className = "good";
+    // With Remember ticked the server has just saved these settings. Show them as saved (the key becomes a note).
+    if ($("remember").checked) showSettings(await api("/settings"));
   } catch (e) {
-    note.textContent = "Connection Failed \u2718 Reason: " + e.message;
-    note.className = "bad";
+    if (e.name === "AbortError") {
+      note.textContent = "Test cancelled.";
+    } else {
+      note.textContent = e.signin ? e.message : "Connection Failed \u2718 Reason: " + e.message;
+      note.className = "bad";
+    }
   }
+  $("cancelTest").hidden = true;
+  testing = null;
 }, "connMsg");
+$("cancelTest").onclick = () => { if (testing) testing.abort(); };
 
 function showSettings(saved) {
   savedSettings = saved;
   $("source").value = saved.source || "radarr";
   $("home").value = saved.home;
+  $("home").placeholder = saved.sample_home || "";
   applySource();
+  applyDevice();
+}
+
+$("signOut").onclick = async () => {
+  try { await api("/logout"); } catch (e) { /* already signed out */ }
+  location.reload();
+};
+
+// Buttons that open dialogs or folders on the computer Breezarr runs on only make sense when you sit at
+// it. On a headless device (a Raspberry Pi) the browser does that work instead: files are added by upload.
+function applyDevice() {
+  const here = savedSettings.desktop !== false;
+  for (const id of ["browse", "openImport", "openImportTip"]) $(id).hidden = !here;
+  for (const id of ["addFiles", "addFilesTip"]) $(id).hidden = here;
+  $("browse").textContent = "Locate " + (savedSettings.program || "HTFanControl.exe");
+  $("collect").textContent = here ? "Collect manual downloads" : "Add downloaded files";
+  $("collectTip").dataset.tip = here
+    ? "Select manually downloaded files on your computer to move to Import folder for processing"
+    : "Choose the wind tracks you downloaded by hand (from your Downloads folder, say). They are copied into the Import folder for processing. You can also drag files onto this page.";
+  $("account").hidden = !savedSettings.user;      // only when a password is set
+  $("accountName").textContent = savedSettings.user || "";
+  const where = savedSettings.remote ? (savedSettings.device || "that device") : "this computer";
+  $("rememberText").textContent = "Remember these settings on " + where;
+  $("rememberTip").dataset.tip = "Saves your settings, including the API key, on " + where + ". Only use this if you trust it. See the Readme.";
+  $("remoteNote").hidden = !savedSettings.remote;
+  $("remoteNote").textContent = savedSettings.remote
+    ? "Breezarr is running on " + (savedSettings.device || "another device") + ", not on the computer you are browsing from. "
+      + "The addresses below (Radarr, Kodi) are as seen from there, so 127.0.0.1 means that device itself."
+    : "";
 }
 
 // What the server needs to reach the library.
@@ -460,11 +537,14 @@ $("dlSel").onclick = () => startDownloads(data.rows.filter(chosen));
 $("dlAll").onclick = () => startDownloads(data.rows.filter(r => r.status === "found" || chosen(r)));
 $("cancel").onclick = () => { cancelled = true; $("cancel").disabled = true; };
 
-$("collect").onclick = () => busy(async () => {
-  const reply = await api("/collect");
-  log("downloadLog", reply.messages);
-  await showFiles();
-}, "downloadLog");
+$("collect").onclick = () => {
+  if (savedSettings.desktop === false) return $("picker").click();   // no screen here: the browser picks the files
+  busy(async () => {
+    const reply = await api("/collect");
+    log("downloadLog", reply.messages);
+    await showFiles();
+  }, "downloadLog");
+};
 
 // ---- import ------------------------------------------------------------------
 
@@ -543,6 +623,57 @@ $("refresh").onclick = () => busy(async () => {
 }, "importMsg");
 
 $("openImport").onclick = () => busy(() => api("/openimport"), "importMsg");
+
+// ---- adding files from the browser ----------------------------------------------------
+
+const MAX_UPLOAD = 20 * 1024 * 1024;   // the same limit the server applies
+
+// Send files to the Import folder one at a time, so one bad file does not stop the others and the
+// progress is visible. Files are checked here first only to save the trip; the server checks again.
+async function uploadFiles(files) {
+  const list = [...files], notes = [];
+  let added = 0;
+  for (const [number, file] of list.entries()) {
+    $("importMsg").textContent = "Adding " + (number + 1) + " of " + list.length + ": " + file.name;
+    if (!/\.(txt|zip)$/i.test(file.name)) { notes.push(file.name + ": not a .txt or .zip file"); continue; }
+    if (file.size > MAX_UPLOAD) { notes.push(file.name + ": file is too large"); continue; }
+    try {
+      await send("/upload", {
+        method: "POST",
+        headers: { "X-Token": token, "X-Filename": encodeURIComponent(file.name), "X-Home": encodeURIComponent($("home").value) },
+        body: file,
+      });
+      added++;
+    } catch (e) {
+      notes.push(file.name + ": " + e.message);
+    }
+  }
+  $("importMsg").textContent = [added ? "Added " + added + " file" + (added === 1 ? "" : "s") + " to Import." : "Nothing was added.",
+                                ...notes.map(n => "Skipped " + n)].join("\n");
+  if (added) await showFiles();
+}
+
+$("addFiles").onclick = () => $("picker").click();
+$("picker").onchange = () => {
+  const files = [...$("picker").files];
+  $("picker").value = "";            // so choosing the same file again still counts
+  if (files.length) busy(() => uploadFiles(files), "importMsg");
+};
+
+// Dropping files anywhere on the page adds them. Without this, the browser would leave the page and open the file.
+let dragging = 0;
+const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+window.addEventListener("dragenter", e => { if (hasFiles(e)) { dragging++; $("dropHint").hidden = false; } });
+window.addEventListener("dragleave", e => { if (hasFiles(e) && --dragging <= 0) { dragging = 0; $("dropHint").hidden = true; } });
+window.addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
+window.addEventListener("drop", e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragging = 0;
+  $("dropHint").hidden = true;
+  $("importMsg").scrollIntoView({ block: "center" });
+  busy(() => uploadFiles(e.dataTransfer.files), "importMsg");
+});
 
 $("emptyImport").onclick = () => busy(async () => {
   const info = await api("/pending");
@@ -690,4 +821,9 @@ $("upRemove").onclick = () => busy(async () => {
 }, "upgradeLog");
 
 // Fill in saved settings on load.
-api("/settings", { home: "" }).then(showSettings).catch(e => $("msg").textContent = e.message);
+api("/settings", { home: "" }).then(saved => {
+  showSettings(saved);
+  // Behind a login, on a device you reach from elsewhere, remembering the settings saves typing them on every
+  // visit from every browser. Start with it ticked until something has been saved (you can untick it).
+  if (saved.remote && saved.user && !saved.has_key && !saved.kodi_has_key) $("remember").checked = true;
+}).catch(e => $("msg").textContent = e.message);

@@ -1,45 +1,81 @@
-"""The local web page and the small API behind it.
+"""The web page and the small API behind it.
 
-Security: listens on this computer only, checks the Host header, and every
-action needs a random token that only our own page receives.
+Security: by default it listens on this computer only. Either way it checks the Host header,
+and every action needs a random token that only our own page receives.
 """
+import argparse
 import collections
+import contextlib
+import http.cookies
+import ipaddress
 import json
 import os
+import re
 import secrets
+import select
+import socket
 import subprocess
 import sys
 import threading
+import urllib.parse
 import webbrowser
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import config, downloads, kodi, library, matching, radarr, tracks, upgrades
+from . import __version__, auth, config, downloads, kodi, library, matching, radarr, tracks, upgrades
 
 PORT = 8765
 WEB = Path(__file__).parent / "web"
 TOKEN = secrets.token_urlsafe(32)
 PAGES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-         "/style.css": ("style.css", "text/css"), "/wind.png": ("wind.png", "image/png")}
+         "/style.css": ("style.css", "text/css"), "/wind.png": ("wind.png", "image/png"),
+         "/login.js": ("login.js", "text/javascript")}
+SESSIONS = auth.Sessions()       # who is signed in (only used when a password is set)
+LIMITER = auth.Limiter()         # slows down password guessing
+LOGIN_LOCK = threading.Lock()    # one password check at a time (see Handler.login)
+NO_PASSWORD = ("Breezarr is listening on the network but no password is set, so it refuses to answer.\n"
+               "On the device it runs on:  python3 breezarr.py --set-password")
+
+# How this run is set up. main() fills it in; the defaults are a normal run on your own computer.
+#   network    listening beyond this computer (then a login is required)
+#   desktop    the person using the page sits at this computer, so it may open file dialogs and folders
+RUN = {"host": "127.0.0.1", "port": PORT, "network": False, "desktop": True, "allow_hosts": [], "own_names": []}
 
 movies = {}               # results of the last search, by id
 renames = {}              # results of the last upgrade check, by id
 orphans = {}              # tracks with no movie, from the last upgrade check, by id
 lock = threading.Lock()   # one action at a time, so files are never written twice at once
+UNLOCKED = {"/test"}      # actions that touch no files, so they may run while another action is busy (and can be cancelled)
 
 
 # ---- actions: each takes the page's request and returns a reply ---------------
 
+def has_desktop():
+    """True if this computer has a screen the person could be looking at."""
+    return sys.platform in ("win32", "darwin") or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def need_desktop(what):
+    """File dialogs and folder windows open on this computer. Without someone sitting at it, they would
+    wait for nobody, so refuse with a pointer to the browser-based way."""
+    if not RUN["desktop"]:
+        raise ValueError(f"{what} is only possible on the computer Breezarr runs on. Use the browser instead.")
+
+
 def settings(params):
-    """Saved settings for the page (never includes the API key)."""
-    return config.public_settings()
+    """Saved settings for the page (never includes the API key), and what kind of run this is."""
+    saved = config.public_settings()
+    saved["home"] = saved["home"] or library.default_home()
+    saved.update(desktop=RUN["desktop"], remote=RUN["network"] or not RUN["desktop"], device=socket.gethostname(),
+                 sample_home=library.sample_home(), program=library.program_name(), user=params.get("_user", ""))
+    return saved
 
 
 def forget(params):
     """Delete the saved settings."""
     config.forget()
-    return config.public_settings()
+    return settings(params)
 
 
 def connection_details(params):
@@ -57,12 +93,17 @@ def connection_details(params):
 
 
 def test_connection(params):
-    """Check the address and login, nothing else. Errors come back as readable messages."""
+    """Check the address and login. If it works and the person ticked Remember, keep these settings, so
+    they do not have to search first. Errors come back as readable messages."""
     source, url, user, key = connection_details(params)
     if source == "kodi":
         kodi.test_connection(url, user, key)
     else:
         radarr.test_connection(url, key)
+    still_waiting = params.get("_waiting")          # set by the server, see Handler.waiting
+    if params.get("remember") and (not callable(still_waiting) or still_waiting()):   # Cancel must not save in secret
+        with lock:      # this action runs without the lock (see UNLOCKED), but saving must not overlap another save
+            config.save(url, (params.get("home") or "").strip(), key, source, user)
     return {"ok": True}
 
 
@@ -156,11 +197,16 @@ def setup(params):
     if params.get("create"):
         library.create_folders(home)
     warning = library.sync_index(home)
+    locked = library.unwritable(home)
+    if locked and not warning:
+        warning = (f"Breezarr is not allowed to write to {' and '.join(locked)}. Run Breezarr as the user that "
+                   "owns the HTFanControl folder.")
     return {"home": str(home), "missing": library.missing_folders(home), "warning": warning}
 
 
 def browse(params):
     """Show the system's file picker. A separate process keeps tkinter happy."""
+    need_desktop("Choosing the HTFanControl file with a dialog")
     code = ("import tkinter, tkinter.filedialog as f; r = tkinter.Tk(); r.withdraw(); r.attributes('-topmost', True);"
             "print(f.askopenfilename(title='Locate HTFanControl.exe',"
             "filetypes=[('HTFanControl', 'HTFanControl*'), ('All files', '*')]))")
@@ -222,6 +268,7 @@ def pick_files(start):
 def collect(params):
     """Move wind tracks you downloaded by hand into Import. The files are picked in our own
     dialog (never named by the page), and only .txt and .zip files are accepted."""
+    need_desktop("Collecting files from your Downloads folder")
     home = library.find_home(params.get("home"))
     library.create_folders(home)
     downloads_folder = Path.home() / "Downloads"
@@ -235,6 +282,14 @@ def collect(params):
     if not chosen:
         messages.append("No files selected.")
     return {"messages": messages, "moved": sum(m.startswith("Moved") for m in messages)}
+
+
+def upload_file(home_text, name, data):
+    """Add one file sent from the browser to the Import folder. Used when you are not sitting at the
+    computer Breezarr runs on, and by drag and drop everywhere. Returns the name it was saved as."""
+    home = library.find_home(home_text)
+    library.create_folders(home)
+    return {"saved": downloads.add_upload(home / "Import", name, data)}
 
 
 def pending(params):
@@ -287,6 +342,7 @@ def import_files(params):
 
 def open_import(params):
     """Show the Import folder in the system file browser (Explorer on Windows)."""
+    need_desktop("Opening the Import folder")
     home = library.find_home(params.get("home"))
     library.create_folders(home)
     folder = str(home / "Import")
@@ -400,11 +456,62 @@ ACTIONS = {"/settings": settings, "/forget": forget, "/search": search, "/test":
            "/openimport": open_import, "/emptyimport": empty_import}
 
 
+# ---- which addresses we answer to ----------------------------------------------------
+
+# Host names that only exist inside a home network (so a website on the internet cannot own one).
+HOME_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal", ".localdomain")
+HOST_FORMAT = r"[A-Za-z0-9._-]+(:\d{1,5})?|\[[0-9A-Fa-f:.]+\](:\d{1,5})?"
+
+
+def host_name(header):
+    """The name or address in a Host header, lower case and without the port. None if it is malformed."""
+    if not header or not re.fullmatch(HOST_FORMAT, header):
+        return None
+    name = header.rsplit(":", 1)[0] if re.search(r":\d+$", header) else header
+    return name.strip("[]").lower()
+
+
+def is_loopback(name):
+    """localhost, 127.0.0.1 or ::1: this very computer, which a tunnel also arrives as."""
+    if name == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
+
+
+def host_allowed(header, network=False, names=()):
+    """Do we answer to this Host header? This blocks DNS rebinding: a website that points its own
+    domain at this computer would otherwise be able to talk to us from your browser.
+
+    Local runs answer to this computer's own address only, on any port (a tunnel can use another one).
+    A run on the network also answers to IP addresses, one-word names ("raspberrypi"), names that only
+    exist in home networks (raspberrypi.local), this device's own names, and names you allowed."""
+    name = host_name(header)
+    if not name:
+        return False
+    if is_loopback(name):
+        return True
+    if not network:
+        return False
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        pass
+    return "." not in name or name.endswith(HOME_SUFFIXES) or name in {n.lower() for n in names}
+
+
 # ---- web server ---------------------------------------------------------------
 
 class Handler(BaseHTTPRequestHandler):
-    """Serves the page and the actions, only to this computer and only with the per-run token."""
-    def reply(self, code, body, kind="application/json"):
+    """Serves the page and the actions. Every request must come to an address we serve (host_allowed), and
+    every action needs the per-run token that only our own page receives. When a password is set, it also
+    needs a signed-in browser."""
+    timeout = 120   # seconds a client may stay silent mid-request, so a stuck upload cannot hold a thread forever
+
+    def reply(self, code, body, kind="application/json", extra=()):
         """Send a response with the security headers on every reply."""
         self.send_response(code)
         self.send_header("Content-Type", kind + "; charset=utf-8")
@@ -412,56 +519,263 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for name, value in extra:
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
+    def say(self, text):
+        """Security-relevant events go to the console (on a service: the journal)."""
+        print("Breezarr: " + text, file=sys.stderr, flush=True)
+
     def local_host(self):
-        """Refuse other host names: blocks a website that points its domain at 127.0.0.1."""
-        port = self.server.server_address[1]
-        return self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
+        """Refuse host names we do not serve (see host_allowed)."""
+        return host_allowed(self.headers.get("Host"), RUN["network"], RUN["allow_hosts"] + RUN["own_names"])
+
+    # -- who is asking --
+
+    def cookie_name(self):
+        """One cookie per port the browser used. A tunnel and a Breezarr on this computer both look like
+        127.0.0.1 to the browser, and cookies ignore ports, so without this they would sign each other out."""
+        port = re.search(r":(\d+)$", self.headers.get("Host", ""))
+        return "breezarr_" + (port.group(1) if port else "80")
+
+    def cookie(self):
+        """This browser's session cookie, or an empty string."""
+        try:
+            jar = http.cookies.SimpleCookie(self.headers.get("Cookie", ""))
+        except http.cookies.CookieError:
+            return ""
+        morsel = jar.get(self.cookie_name())
+        return morsel.value if morsel else ""
+
+    def access(self):
+        """(may use Breezarr, signed-in user name, state). State: "open" no login in use (a run on this
+        computer), "yes" signed in, "login" has to sign in, "unset" listening on the network without a
+        password, which is refused outright."""
+        saved = auth.credentials()
+        if not saved:
+            return (False, "", "unset") if RUN["network"] else (True, "", "open")
+        user = SESSIONS.user(self.cookie(), saved)
+        return (True, user, "yes") if user else (False, "", "login")
+
+    def read_json(self, limit):
+        """The JSON body of this request."""
+        length = int(self.headers.get("Content-Length", 0))
+        if not 0 <= length <= limit:
+            raise ValueError("Request too large.")
+        return json.loads(self.rfile.read(length))
+
+    # -- pages --
 
     def do_GET(self):
-        """Serve the page files."""
-        if not self.local_host() or self.path not in PAGES:
+        """Serve the page files; the main page is the login page until you have signed in."""
+        if not self.local_host():
+            host = re.sub(r"[^\x21-\x7e]", "", self.headers.get("Host", ""))[:100]
+            return self.reply(403, ("Breezarr does not answer to the address " + host + ". Use the device's IP "
+                                    "address, or start Breezarr with --allow-host " + host.split(":")[0]).encode(), "text/plain")
+        path = self.path.split("?")[0]
+        if path not in PAGES:
             return self.reply(404, b"{}")
-        name, kind = PAGES[self.path]
-        body = (WEB / name).read_bytes()
-        if name == "index.html":
-            body = body.replace(b"__TOKEN__", TOKEN.encode())
+        allowed, user, state = self.access()
+        if state == "unset":
+            return self.reply(503, NO_PASSWORD.encode(), "text/plain")
+        name, kind = PAGES[path]
+        if path == "/":
+            if not allowed:
+                name = "login.html"          # no token, nothing of the real page, until you have signed in
+            body = (WEB / name).read_bytes().replace(b"__TOKEN__", TOKEN.encode() if allowed else b"")
+        else:
+            body = (WEB / name).read_bytes()
         self.reply(200, body, kind)
 
+    # -- actions --
+
     def do_POST(self):
-        """Run an action: needs a local Host header and the per-run token."""
-        sent = self.headers.get("X-Token", "").encode()
-        if not self.local_host() or self.path not in ACTIONS or not secrets.compare_digest(sent, TOKEN.encode()):
+        """Sign in, or run an action: needs an allowed Host header, a signed-in browser (if a password is
+        set) and the per-run token."""
+        if not self.local_host():
             return self.reply(403, b'{"error": "Please reload the page."}')
         try:
-            length = int(self.headers.get("Content-Length", 0))
-            if not 0 <= length <= 1_000_000:
-                raise ValueError("Request too large.")
-            params = json.loads(self.rfile.read(length))
-            with lock:
-                result = ACTIONS[self.path](params)
+            if self.path == "/login":
+                return self.login()
+            allowed, user, state = self.access()
+            if state == "unset":
+                return self.reply(503, json.dumps({"error": NO_PASSWORD}).encode())
+            if not allowed:
+                return self.reply(401, b'{"error": "Your session has ended. Please sign in again.", "signin": true}')
+            sent = self.headers.get("X-Token", "").encode()
+            if (self.path not in ACTIONS and self.path not in ("/upload", "/logout")) \
+                    or not secrets.compare_digest(sent, TOKEN.encode()):
+                return self.reply(403, b'{"error": "Please reload the page."}')
+            if self.path == "/logout":
+                SESSIONS.end(self.cookie())
+                return self.reply(200, b"{}", extra=[("Set-Cookie", self.cookie_name() + "=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")])
+            if self.path == "/upload":   # the body is the file itself, not JSON
+                length = int(self.headers.get("Content-Length", 0))
+                if not 0 <= length <= downloads.LIMIT:
+                    raise ValueError("file is too large" if length > 0 else "the file is empty")
+                name = urllib.parse.unquote(self.headers.get("X-Filename", ""))
+                home = urllib.parse.unquote(self.headers.get("X-Home", ""))
+                data = self.rfile.read(length)
+                with lock:
+                    result = upload_file(home, name, data)
+            else:
+                params = self.read_json(1_000_000)
+                params["_user"] = user      # what the page may show; whatever the page sent under this name is replaced
+                params["_waiting"] = self.waiting     # likewise: lets a slow action see that the page hung up (Cancel)
+                with (contextlib.nullcontext() if self.path in UNLOCKED else lock):
+                    result = ACTIONS[self.path](params)
             self.reply(200, json.dumps(result).encode())
+        except (BrokenPipeError, ConnectionResetError):
+            pass            # the page hung up before the answer was ready (Cancel, or a closed tab): nobody to tell
         except Exception as e:  # show the reason in the page instead of failing silently
-            self.reply(400, json.dumps({"error": str(e)}).encode())
+            try:
+                self.reply(400, json.dumps({"error": str(e)}).encode())
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+    def waiting(self):
+        """True while the browser is still waiting for the answer. It hangs up when Cancel is pressed or the
+        tab is closed; a hung-up connection shows as readable with nothing to read. Peeks, so takes no data."""
+        try:
+            if not select.select([self.connection], [], [], 0)[0]:
+                return True
+            return self.connection.recv(1, socket.MSG_PEEK) != b""
+        except OSError:
+            return False
+
+    def refuse_login_wait(self, wait):
+        """The reply for an address that has guessed wrong too often."""
+        minutes = -(-wait // 60)
+        self.reply(429, json.dumps({"error": f"Too many wrong attempts. Try again in {minutes} minute"
+                                             f"{'' if minutes == 1 else 's'}."}).encode(),
+                   extra=[("Retry-After", str(wait))])
+
+    def login(self):
+        """Check a user name and password and, if right, start a session."""
+        if self.headers.get("X-Breezarr") != "1":     # a form on another website cannot add this header
+            return self.reply(403, b'{"error": "Please reload the page."}')
+        if not auth.credentials():
+            return self.reply(400, json.dumps({"error": NO_PASSWORD if RUN["network"] else "No password is set."}).encode())
+        address = self.client_address[0]
+        wait = LIMITER.wait(address)
+        if wait:                                       # a quick refusal, before any work is done
+            return self.refuse_login_wait(wait)
+        try:
+            sent = self.read_json(10_000)              # read before taking the lock: a slow sender must not hold it
+            user, password = str(sent.get("user", "")), str(sent.get("password", ""))
+        except (ValueError, AttributeError):
+            return self.reply(400, b'{"error": "Please reload the page."}')
+        # One check at a time. A password check is slow and uses memory on purpose; without the lock, a flood of
+        # simultaneous guesses would all pass the limit before the first failure was counted.
+        with LOGIN_LOCK:
+            wait = LIMITER.wait(address)
+            if wait:
+                return self.refuse_login_wait(wait)
+            saved = auth.check(user, password)
+            if saved:
+                LIMITER.succeeded(address)
+            else:
+                LIMITER.failed(address)
+        if not saved:
+            self.say(f"wrong sign-in for {user[:40]!r} from {address}")
+            return self.reply(401, b'{"error": "Wrong username or password."}')
+        self.say(f"{saved['user']!r} signed in from {address}")
+        cookie = SESSIONS.start(saved)
+        # Lax, not Strict: a link to Breezarr from another page (a forum post, a bookmark app) should still find
+        # you signed in. Lax still keeps the cookie out of requests that other websites make on your behalf.
+        self.reply(200, b'{"ok": true}', extra=[("Set-Cookie", f"{self.cookie_name()}={cookie}; Path=/; "
+                                                             f"Max-Age={auth.SESSION_SECONDS}; HttpOnly; SameSite=Lax")])
 
     def log_message(self, *args):
         """Keep the console quiet."""
-        pass  # keep the console quiet
+        pass
 
 
-def main():
-    """Start the local server and open the page."""
-    address = f"http://127.0.0.1:{PORT}"
+# ---- starting ---------------------------------------------------------------------------
+
+def parse_args(argv):
+    """The options for starting the server."""
+    parser = argparse.ArgumentParser(
+        prog="breezarr.py", description="Breezarr: match your movies to HTFanControl wind tracks.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Other commands:\n"
+               "  --check [--apply]  look for renamed movie files, without the page\n"
+               "  --set-password     set the username and password for network access\n"
+               "  --clear-password   remove that login")
+    parser.add_argument("--no-browser", action="store_true", help="do not open the page")
+    parser.add_argument("--listen", action="store_true",
+                        help="answer to other devices on your network, not only this one (needs a password)")
+    parser.add_argument("--host", default=os.environ.get("BREEZARR_HOST"),
+                        help="the address to listen on (default 127.0.0.1; --listen means 0.0.0.0)")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("BREEZARR_PORT") or PORT),
+                        help=f"the port to listen on (default {PORT})")
+    parser.add_argument("--allow-host", action="append", default=None, metavar="NAME",
+                        help="another host name this device is reached by (repeat for several)")
+    args = parser.parse_args(argv)
+    # Names can also come from BREEZARR_ALLOW_HOST (comma separated), which is how the service is set up.
+    args.allow_host = (args.allow_host or []) + [n.strip() for n in os.environ.get("BREEZARR_ALLOW_HOST", "").split(",") if n.strip()]
+    if not 1 <= args.port <= 65535:
+        parser.error("the port must be between 1 and 65535")
+    args.host = "0.0.0.0" if args.listen and not args.host else (args.host or "127.0.0.1")
+    return args
+
+
+def startup_problem(network, saved_login):
+    """Why Breezarr must not start like this, or "". Listening on the network without a password would
+    hand its buttons (delete files, change your Kodi library, use your Radarr key) to everyone on it."""
+    if network and not saved_login:
+        return ("Listening on the network needs a password. Set one first, then start again:\n"
+                "    python3 breezarr.py --set-password")
+    return ""
+
+
+def lan_address():
+    """This device's address on the network (found without sending anything), or an empty string."""
     try:
-        server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("10.255.255.255", 1))
+            return probe.getsockname()[0]
     except OSError:
-        sys.exit(f"Port {PORT} is busy. Is Breezarr already running?")
-    print(f"Breezarr: {address}  (Ctrl+C to stop)")
-    if "--no-browser" not in sys.argv:
-        webbrowser.open(address)
+        return ""
+
+
+def main(argv=None):
+    """Start the server, and open the page if someone is sitting at this computer."""
+    args = parse_args(sys.argv[1:] if argv is None else argv)
     try:
-        server.serve_forever()
+        sys.stdout.reconfigure(line_buffering=True)   # as a service the output goes to a pipe, which is otherwise held back
+    except (AttributeError, ValueError):
+        pass
+    network = not is_loopback(args.host)
+    problem = startup_problem(network, auth.credentials())
+    if problem:
+        sys.exit("Breezarr: " + problem)
+    RUN.update(host=args.host, port=args.port, network=network, desktop=not network and has_desktop(),
+               allow_hosts=args.allow_host, own_names=[socket.gethostname().lower()])
+
+    class Server(ThreadingHTTPServer):
+        address_family = socket.AF_INET6 if ":" in args.host else socket.AF_INET
+
+    try:
+        httpd = Server((args.host, args.port), Handler)
+    except OSError as e:
+        sys.exit(f"Breezarr: could not listen on {args.host}:{args.port} ({e.strerror}). Is Breezarr already running?")
+    local = f"http://127.0.0.1:{args.port}"
+    print(f"Breezarr {__version__} is running.  (Ctrl+C to stop)")
+    if network:
+        found = lan_address() if args.host in ("0.0.0.0", "::") else args.host
+        names = [f"http://{found}:{args.port}"] if found else []
+        names.append(f"http://{socket.gethostname()}:{args.port}")
+        print("  On your network:  " + "   or   ".join(names))
+        print("  The login was set with --set-password. The connection is not encrypted: use it at home.")
+    else:
+        print(f"  On this device:   {local}")
+    if not args.no_browser and RUN["desktop"]:
+        webbrowser.open(local)
+    try:
+        httpd.serve_forever()
     except KeyboardInterrupt:
         pass

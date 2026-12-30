@@ -401,6 +401,7 @@ class KodiLibrary(unittest.TestCase):
     def tearDown(self):
         kodi.PAGE = self.real_page
         self.httpd.shutdown()
+        self.httpd.server_close()          # release the socket too, or Python warns about it at the end of the run
 
     def test_file_names_are_the_ones_htfancontrol_looks_for(self):
         self.assertEqual(kodi.track_name("U:\\htpc\\Movie (2001)\\Movie (2001) [x].mkv"), "Movie (2001) [x]")
@@ -558,6 +559,7 @@ class KodiTags(unittest.TestCase):
 
     def tearDown(self):
         self.httpd.shutdown()
+        self.httpd.server_close()
 
     def tags(self):
         return {m["title"]: m["tag"] for m in self.library}

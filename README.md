@@ -1,6 +1,6 @@
 # Breezarr
 
-> **Beta (0.10.1).** Works for me, not tested by anyone else yet. Be the first? Please report problems (see [Known limitations and feedback](#known-limitations-and-feedback)).
+> **Beta (0.11.0).** Works for me, not tested by anyone else yet. Be the first? Please report problems (see [Known limitations and feedback](#known-limitations-and-feedback)).
 
 Finds [HTFanControl](https://github.com/nicko88/HTFanControl) wind-tracks for the
 movies in your Radarr or Kodi library, then renames and imports them.
@@ -56,8 +56,19 @@ Feature requests? Bug reports? Takedown requests? Just open an issue on GitHub a
 ## Tested on
 
 Automated tests and a scripted browser run cover the matching, import, rename, upgrade check,
-the download list and the security checks, using a pretend Radarr and Kodi instance. I've tested as many cases by hand as I could think of with a real instance of Radarr and Kodi, running Breezarr on Windows. Not yet tried by anyone else: Linux and macOS, other
+the download list and the security checks, using a pretend Radarr and Kodi instance. I've tested as many cases by hand as I could think of with a real instance of Radarr and Kodi, running Breezarr on Windows. Not yet tried by anyone else: macOS, other
 Radarr versions, Kodi versions besides Omega, and automatic downloads from AVS Forum and Google Drive (AVS currently refuses them).
+The Raspberry Pi version has been run on a Raspberry Pi 3B+ (Raspberry Pi OS "Trixie", 64-bit), reached both through an SSH tunnel and over the network, with Radarr and Kodi on other devices. Other Pi models, 32-bit systems and other Linux distributions are untested.
+
+## Download
+
+Get the file for the device Breezarr will run on from the [Releases page](https://github.com/RelinquishedAll/Breezarr/releases). Each one holds only what that device needs.
+
+| Breezarr runs on | Download |
+|---|---|
+| **Windows** (it is plain Python, so macOS or a Linux desktop should work too, but only Windows has been tested) | `Breezarr-VERSION-Windows.zip` |
+| **A Raspberry Pi** (or another Linux device without a screen) that runs HTFanControl | `Breezarr-VERSION-RaspberryPi.tar.gz`, then follow the [Raspberry Pi guide](https://github.com/RelinquishedAll/Breezarr/blob/main/docs/Raspberry-Pi.md) |
+| A Windows PC you use to reach Breezarr on a Pi through an SSH tunnel | `Open_Breezarr_SSH_tunnel.bat` (a small helper; also in the Raspberry Pi download) |
 
 ## Requirements
 
@@ -67,13 +78,16 @@ Radarr versions, Kodi versions besides Omega, and automatic downloads from AVS F
 
 ## Run
 
+Unzip the download, open a terminal in the unzipped folder and run:
+
     python breezarr.py
 
-A page opens at http://127.0.0.1:8765. Add `--no-browser` to only start the server.
+A page opens at http://127.0.0.1:8765. Add `--no-browser` to only start the server, or `--port N` to use another port.
+`python breezarr.py --help` lists all options. HTFanControl on a Raspberry Pi? See [Running on a Raspberry Pi](#running-on-a-raspberry-pi-or-another-linux-device).
 
 ## Use
 
-1. Choose your **Library source** (Radarr or Kodi), enter its address (tick **SSL** if you use https) and API key or Kodi login, and choose your HTFanControl folder. **Test Connection** checks the address and login and tells you why if it fails.
+1. Choose your **Library source** (Radarr or Kodi), enter its address (tick **SSL** if you use https) and API key or Kodi login, and choose your HTFanControl folder. **Test Connection** checks the address and login and tells you why if it fails. With **Remember** ticked, a test that works also saves those settings, so you do not have to search first. **Cancel** stops a test that is taking too long (a test gives up after 10 seconds by itself). If you switch between Radarr and Kodi, what you typed for the other one is kept.
 2. Click **Search**. Each movie shows its wind tracks with the author and two manual download buttons: **Wind Track only** (the AVS attachment) and **Wind Track with Fingerprints** (the HTFanControl app's zip, which can hold audio fingerprints). A grey button means that file is not available.
 3. Tick the movies you want and use **Download Selected** or **Download All** (also at the bottom of the Found and Close lists). A **Downloads** list appears: blue while Breezarr tries, green when it worked, orange when it failed. AVS currently refuses automated downloads, so expect to use the manual buttons.
    - **Prefer Fingerprint** makes the automatic download fetch the app's file instead, which is the only one that can include fingerprints. It is only needed for audio sync and makes files much bigger.
@@ -153,20 +167,31 @@ web server username and password.
   - Kodi's documentation does not say whether tags survive an NFO refresh, so run it again if they go missing.
 - **Check for upgraded files** works with Kodi too, matching by the `{imdb-…}`/`{tmdb-…}` tag in file names or by the movie's IMDb or TMDB id that Kodi holds, and otherwise by title and year.
 
+## Running on a Raspberry Pi (or another Linux device)
+
+If HTFanControl runs on a Raspberry Pi, Breezarr can run on the same Pi as a service. You then open it from any computer or phone on your
+network (with a username and password) or through an SSH tunnel, and it writes straight into HTFanControl's `windtracks` folder.
+Buttons that would open windows on the Pi itself are replaced by file upload in your browser.
+
+**The full guide is in [docs/Raspberry-Pi.md](https://github.com/RelinquishedAll/Breezarr/blob/main/docs/Raspberry-Pi.md)**
+(install, the two ways of opening it, the login, troubleshooting). It also covers a problem you may meet first: **HTFanControl's current
+Raspberry Pi release may not start on a recent Raspberry Pi OS**, with the fix.
+
 ## Your API key
 
 A Radarr API key gives **full control** of Radarr, so treat it like a password.
 
 - It is only saved if you tick **Remember**. Only do this on a computer you trust; leaving it unticked is safest. **Forget saved settings** deletes it.
-- Windows: encrypted for your Windows account. Other systems: a file only your user can read.
+- Windows: encrypted for your Windows account. Other systems (including a Raspberry Pi): a file only your user can read, not encrypted.
 - It is never sent back to the web page, and only used with the address it was saved for.
 - It does not protect against malware running as you, or other people using your account.
 - Over `http://` the key crosses your network unencrypted. Do not expose Radarr or
-  this program to the internet. This program only listens on your own computer.
+  this program to the internet. By default this program only listens on your own computer; listening on the network
+  needs a login (see the [Raspberry Pi guide](https://github.com/RelinquishedAll/Breezarr/blob/main/docs/Raspberry-Pi.md)).
 
 Settings live in `%APPDATA%\breezarr` (Windows) or `~/.config/breezarr`.
 The environment variables `RADARR_URL`, `RADARR_API_KEY`, `HTFC_DIR` and
-`BREEZARR_DATA` can be used instead of, or to relocate, saved settings.
+`BREEZARR_DATA` can be used instead of, or to relocate, saved settings. The login for network access is stored next to them.
 
 ## Your own track list
 
@@ -178,6 +203,7 @@ Track Finder) next to `breezarr.py` to use it instead of the website.
 | File | Job |
 |---|---|
 | `breezarr/config.py` | Settings and API key |
+| `breezarr/auth.py` | The login for network access: password hashing, sessions, guess limiting |
 | `breezarr/radarr.py` | Reads the library |
 | `breezarr/tracks.py` | Loads and reads the track list |
 | `breezarr/matching.py` | Matches tracks to movies |
@@ -186,10 +212,14 @@ Track Finder) next to `breezarr.py` to use it instead of the website.
 | `breezarr/upgrades.py` | Follows movie files that Radarr or Kodi renamed |
 | `breezarr/cli.py` | `--check` without the page |
 | `breezarr/downloads.py` | AVS and app-file downloads, moving your own downloads into Import |
-| `breezarr/server.py` | Local web server |
+| `breezarr/server.py` | The web server, and which addresses and browsers it answers to |
+| `install/install.sh` | Installs Breezarr as a service on a Raspberry Pi |
+| `install/Open_Breezarr_SSH_tunnel.bat` | Opens the SSH tunnel from Windows, with instructions on screen |
+| `docs/Raspberry-Pi.md` | The Raspberry Pi guide |
+| `tools/make_release.py` | Builds the Windows and Raspberry Pi downloads |
 | `breezarr/web/` | The page |
 
-Run the tests with `python -m unittest discover tests`.
+Run the tests with `python -m unittest discover tests` (the tests are in the source on GitHub, not in the downloads).
 
 ## Known limitations and feedback
 
@@ -198,13 +228,14 @@ Run the tests with `python -m unittest discover tests`.
 - When a movie has several candidate tracks, the automatic download takes the first usable one. The others have their own manual buttons.
 - Matching is by title, year and edition. Always check that the track is for the same cut as your file.
 - Only Radarr and Kodi (Omega) are supported for now. Kodi support is new and has only been tried on one library.
+- The Raspberry Pi version is new and has been tried on one Pi (see **Tested on**). Direct network access is plain HTTP behind a login: fine at home, not for the internet.
 
 Found a bug or a wrong match? Open an issue on GitHub or reply in the AVS Forum thread, with
 what you clicked and what you expected. Never post your API key.
 
 ## Ideas for later
 
-Run as a background service or Docker container, check for new tracks on a schedule,
+A Docker container, check for new tracks on a schedule,
 and react to Radarr's webhook when a movie is downloaded (the upgrade check is already one function, so a webhook would just call it). The matching and import
 code does not depend on the web page, so these can be added alongside it.
 

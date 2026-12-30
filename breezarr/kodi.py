@@ -79,7 +79,7 @@ def to_movie(entry):
     return movie
 
 
-def call(url, user, password, method, params=None):
+def call(url, user, password, method, params=None, timeout=30):
     """One JSON-RPC request. Raises ValueError with a readable message on any failure."""
     body = {"jsonrpc": "2.0", "id": 1, "method": method}
     if params:
@@ -88,7 +88,7 @@ def call(url, user, password, method, params=None):
     if user:
         request.add_header("Authorization", "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode())
     try:
-        with urllib.request.build_opener(_NoRedirect).open(request, timeout=30) as response:
+        with urllib.request.build_opener(_NoRedirect).open(request, timeout=timeout) as response:
             raw = response.read(LIMIT * 8 + 1)
         if len(raw) > LIMIT * 8:
             raise ValueError("Kodi sent a reply that is far too large.")
@@ -116,7 +116,7 @@ def call(url, user, password, method, params=None):
 
 def test_connection(url, user="", password=""):
     """Check that Kodi's web server answers and accepts the login, without reading the library."""
-    call(url, user, password, "JSONRPC.Ping")
+    call(url, user, password, "JSONRPC.Ping", timeout=10)
 
 
 def _on_disk(path):

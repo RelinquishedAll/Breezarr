@@ -11,14 +11,16 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 
-from .library import LIMIT
+from .library import LIMIT, inspect
 from .tracks import AGENT
 
 TIMEOUT = {"file": 8, "app": 30}  # seconds; a plain track is tiny, a zip with fingerprints is not
 PAUSE = 3                         # seconds between two Google Drive downloads, plus a little jitter
 MANUAL = "Use its manual download button, then Collect manual downloads."
+KEEP_FREE = 50 * 1024 * 1024      # an upload must leave this much room, so a small SD card never fills up completely
 DRIVE = ("drive.google.com", "drive.usercontent.google.com", "docs.google.com")
 _last_drive = [0.0]
 
@@ -111,4 +113,34 @@ def save_new(folder, name, label, data):
     stem = Path(safe_name(name) or safe_name(label) or "windtrack").stem
     target = unique_name(folder, stem, extension)
     target.write_bytes(data)
+    return target.name
+
+
+def add_upload(folder, name, data):
+    """Save a file sent from the browser into Import, never overwriting. Returns the name it was saved as.
+
+    The same checks as an import, so a wrong file is turned away now, with the reason, and not
+    later in the middle of Process and Import. Raises ValueError with a readable reason.
+    """
+    base = Path((name or "").replace("\\", "/")).name      # never a folder, whatever the browser or a hand-made request says
+    if Path(base).suffix.lower() not in (".txt", ".zip"):
+        raise ValueError("not a .txt or .zip file")
+    if not data:
+        raise ValueError("the file is empty")
+    if len(data) > LIMIT:
+        raise ValueError("file is too large")
+    if data.lstrip()[:1] == b"<":
+        raise ValueError("this is a web page, not a wind track. Download the file itself")
+    try:
+        inspect(data)   # unreadable zips, zips with no wind track, text without timecodes
+    except zipfile.BadZipFile:
+        raise ValueError("this is not a valid zip file")
+    if shutil.disk_usage(folder).free < len(data) + KEEP_FREE:
+        raise ValueError("there is not enough free space on the disk")
+    # The extension follows the content, as it does for downloads.
+    extension = ".zip" if data[:2] == b"PK" else ".txt"
+    target = unique_name(folder, safe_name(Path(base).stem)[:150] or "windtrack", extension)
+    partial = target.with_name(target.name + ".part")   # invisible to the lists until it is complete
+    partial.write_bytes(data)
+    partial.replace(target)
     return target.name

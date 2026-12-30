@@ -73,3 +73,22 @@ table.close td.title { min-width: 340px; }
 #source { margin-bottom: 10px; }
 #orphans h3 { margin: 12px 0 4px; font-size: 1rem; }
 table.orphans td { padding: 2px 8px 2px 0; }
+
+/* Notes, and the page-wide drop target for files */
+.note { background: #eef4fb; border-left: 4px solid #3b82d6; padding: 8px 12px; border-radius: 4px; }
+#importMsg { white-space: pre-line; }
+#dropHint { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+            background: rgba(59, 130, 214, .14); border: 4px dashed #3b82d6; font-size: 1.4em; color: #1d4e89;
+            pointer-events: none; }
+#dropHint[hidden] { display: none; }
+input[hidden] { display: none; }   /* the general input rule above would otherwise show the hidden file chooser */
+
+/* Sign-in page and the sign-out line */
+body.login { max-width: 340px; margin-top: 60px; padding-top: 28px; text-align: center; }
+body.login form { text-align: left; }
+body.login button { width: 100%; }
+body.login label { margin-top: 6px; }
+#error { color: #a11; min-height: 1.4em; }
+#plain { text-align: left; font-size: 13px; }
+.account { float: right; margin: 6px 0 0; font-size: 13px; }
+.account button { padding: 3px 10px; margin-left: 6px; }

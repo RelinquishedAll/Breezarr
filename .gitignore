@@ -9,3 +9,4 @@ app-tracks/
 *.csv
 finder-cache.html
 app-index.txt
+dist/

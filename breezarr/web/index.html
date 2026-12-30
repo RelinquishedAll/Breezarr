@@ -5,9 +5,11 @@
 <title>Breezarr</title>
 <link rel="stylesheet" href="/style.css">
 
+<p id="account" class="account" hidden>Signed in as <b id="accountName"></b> <button id="signOut">Sign out</button></p>
 <h1>Breezarr</h1>
 
 <h2>Settings</h2>
+<p id="remoteNote" class="note" hidden></p>
 <div><label for="source">Library source</label>
   <button class="info" data-tip="Where your movie list comes from: Radarr, or Kodi (its web interface).">i</button></div>
 <select id="source"><option value="radarr">Radarr</option><option value="kodi">Kodi</option></select>
@@ -23,13 +25,13 @@
 <div><label for="key" id="keyLabel">API key</label>
   <button class="info" id="keyTip" data-tip="Your Radarr API key, used to read your movie library. Found in Radarr under Settings > General > Security. More info in the Readme.">i</button></div>
 <input id="key" type="password" autocomplete="off">
-<p><button id="testConn">Test Connection</button> <span id="connMsg"></span></p>
+<p><button id="testConn">Test Connection</button> <button id="cancelTest" hidden>Cancel</button> <span id="connMsg"></span></p>
 <div><label for="home">HTFanControl folder</label>
-  <button class="info" data-tip="Where HTFanControl is installed. Used to find your existing wind tracks and save new ones.">i</button></div>
-<input id="home" placeholder="C:\HTFanControl">
+  <button class="info" data-tip="Where HTFanControl is installed, on the device Breezarr runs on. Used to find your existing wind tracks and save new ones.">i</button></div>
+<input id="home">
 <p><button id="browse">Locate HTFanControl.exe</button> <button id="check">Check folder</button> <span id="folderMsg"></span></p>
-<div><label><input type="checkbox" id="remember"> Remember these settings on this computer</label>
-  <button class="info" data-tip="Saves your settings, including the API key. Only use this on a computer you trust. See the Readme.">i</button></div>
+<div><label><input type="checkbox" id="remember"> <span id="rememberText">Remember these settings on this computer</span></label>
+  <button class="info" id="rememberTip" data-tip="Saves your settings, including the API key. Only use this on a computer you trust. See the Readme.">i</button></div>
 <p><button id="forget">Forget saved settings</button></p>
 
 <h2>Search</h2>
@@ -44,7 +46,7 @@
 <div id="actions" hidden>
   <label><input type="checkbox" id="all"> Select all found matches</label>
   <p><button id="dlSel">Download Selected</button> <button id="dlAll">Download All</button>
-    <button class="info" data-tip="Try to download all found matches, plus the close matches you ticked, into HTFanControl\Import. If that fails, use the manual download buttons, then Collect manual downloads.">i</button></p>
+    <button class="info" data-tip="Try to download all found matches, plus the close matches you ticked, into the Import folder of HTFanControl. If that fails, use the manual download buttons, then Collect manual downloads.">i</button></p>
 </div>
 <div id="out"></div>
 
@@ -54,7 +56,7 @@
   <div id="dlList"></div>
   <p><button id="cancel" hidden>Cancel downloads</button></p>
   <p><button id="collect">Collect manual downloads</button>
-    <button class="info" data-tip="Select manually downloaded files on your computer to move to Import folder for processing">i</button></p>
+    <button class="info" id="collectTip" data-tip="Select manually downloaded files on your computer to move to Import folder for processing">i</button></p>
   <pre id="downloadLog"></pre>
 </div>
 
@@ -62,7 +64,10 @@
 <p><button id="refresh">Refresh</button>
   <button class="info" data-tip="Show the unprocessed downloads in the Import folder. Review and double-check the matches.">i</button>
   <button id="openImport">Open Folder</button>
-  <button class="info" data-tip="Open the Import folder in your file explorer, for example to drop files in by hand.">i</button>
+  <button class="info" id="openImportTip" data-tip="Open the Import folder in your file explorer, for example to drop files in by hand.">i</button>
+  <button id="addFiles" hidden>Add Files</button>
+  <button class="info" id="addFilesTip" hidden data-tip="Choose wind tracks (.txt or .zip) on the computer you are using. They are copied into the Import folder. You can also drag files onto this page.">i</button>
+  <input type="file" id="picker" accept=".txt,.zip" multiple hidden>
   <button id="emptyImport">Empty Folder</button>
   <button class="info" data-tip="Delete all wind track files from the Import folder. You are asked to confirm first.">i</button></p>
 <p id="selBar" hidden><label><input type="checkbox" id="selAll" checked> Select all</label></p>
@@ -102,5 +107,6 @@
 <p id="tagMsg"></p>
 </div>
 
+<div id="dropHint" hidden>Drop wind tracks to add them to Import</div>
 <div id="tip" role="tooltip" hidden></div>
 <script src="/app.js"></script>

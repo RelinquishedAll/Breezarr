@@ -3,7 +3,9 @@ import csv
 import datetime
 import io
 import json
+import os
 import re
+import sys
 import zipfile
 from pathlib import Path
 
@@ -16,6 +18,31 @@ TYPES = (".txt", ".zip")
 LIMIT = 20 * 1024 * 1024  # far larger than any real wind track
 
 
+# Where HTFanControl's own installer puts it on a Raspberry Pi or other Linux computer.
+LINUX_HOME = "/opt/HTFanControl"
+PROGRAMS = ("HTFanControl.exe", "HTFanControl")   # Windows, then Linux and macOS
+
+
+def program_name():
+    """The file that marks an HTFanControl folder on this computer."""
+    return PROGRAMS[0] if sys.platform == "win32" else PROGRAMS[1]
+
+
+def sample_home():
+    """An example folder to show in the empty box."""
+    return "C:\\HTFanControl" if sys.platform == "win32" else LINUX_HOME
+
+
+def is_home(path):
+    """True if this folder holds HTFanControl itself."""
+    return any((Path(path) / name).is_file() for name in PROGRAMS)
+
+
+def default_home():
+    """The folder to fill in when none is saved yet: HTFanControl's usual place on Linux, if it is there."""
+    return LINUX_HOME if sys.platform != "win32" and is_home(LINUX_HOME) else ""
+
+
 def find_home(text):
     """Check that the folder really is HTFanControl's."""
     text = (text or "").strip().strip('"')
@@ -24,8 +51,8 @@ def find_home(text):
     path = Path(text)
     if path.is_file():
         path = path.parent
-    if not any((path / name).is_file() for name in ("HTFanControl.exe", "HTFanControl")):
-        raise ValueError(f"HTFanControl.exe was not found in {path}")
+    if not is_home(path):
+        raise ValueError(f"HTFanControl was not found in {path}")
     return path
 
 
@@ -34,10 +61,28 @@ def missing_folders(home):
     return [name for name in ("Import", "windtracks") if not (home / name).is_dir()]
 
 
+def unwritable(home):
+    """Names of the folders Breezarr would write to but may not (this user lacks permission).
+
+    Better to say so when the folder is checked than to fail halfway through an import. A folder
+    that does not exist yet counts as writable if the HTFanControl folder around it is."""
+    bad = []
+    for name in ("Import", "windtracks"):
+        folder = home / name
+        place = folder if folder.is_dir() else home
+        if not os.access(place, os.W_OK | os.X_OK):
+            bad.append(name)
+    return bad
+
+
 def create_folders(home):
     """Create the Import and windtracks folders if they are missing."""
     for name in ("Import", "windtracks"):
-        (home / name).mkdir(exist_ok=True)
+        try:
+            (home / name).mkdir(exist_ok=True)
+        except PermissionError:
+            raise ValueError(f"Breezarr is not allowed to create {home / name}. Run Breezarr as the user "
+                             "that owns the HTFanControl folder, or create the folder yourself.")
 
 
 def track_files(folder):

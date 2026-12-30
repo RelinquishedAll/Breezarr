@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Breezarr</title>
+<link rel="stylesheet" href="/style.css">
+<body class="login">
+
+<img src="/wind.png" alt="" width="64" height="64">
+<h1>Breezarr</h1>
+
+<form id="form">
+  <label for="user">Username</label>
+  <input id="user" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required autofocus>
+  <label for="pass">Password</label>
+  <input id="pass" name="password" type="password" autocomplete="current-password" required>
+  <p><button id="signin" type="submit">Sign in</button></p>
+  <p id="error" role="alert"></p>
+</form>
+
+<p id="plain" class="note" hidden>This connection is not encrypted. Sign in only on your home network.</p>
+<script src="/login.js"></script>
